@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.LinearEasing
@@ -56,7 +57,7 @@ val EQ_PRESETS = listOf(
 )
 val EQ_NAMES = listOf("carro", "azul-rosa", "arcoíris", "neón")
 
-data class Song(val id: Long, val title: String, val artist: String, val ext: String, val sec: Long)
+data class Song(val id: Long, val title: String, val artist: String, val ext: String, val sec: Long, val path: String = "")
 
 fun fmt(sec: Long) = "%d:%02d".format(sec / 60, sec % 60)
 
@@ -64,14 +65,14 @@ fun loadSongs(ctx: Context): List<Song> {
     val out = mutableListOf<Song>()
     val cols = arrayOf(
         MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST,
-        MediaStore.Audio.Media.DISPLAY_NAME, MediaStore.Audio.Media.DURATION
+        MediaStore.Audio.Media.DISPLAY_NAME, MediaStore.Audio.Media.DURATION, MediaStore.Audio.Media.DATA
     )
     ctx.contentResolver.query(AUDIO_URI, cols, null, null, MediaStore.Audio.Media.TITLE)?.use { c ->
         while (c.moveToNext()) {
             out.add(
                 Song(
                     c.getLong(0), c.getString(1) ?: "?", c.getString(2) ?: "",
-                    (c.getString(3) ?: "").substringAfterLast('.', "").lowercase(), c.getLong(4) / 1000
+                    (c.getString(3) ?: "").substringAfterLast('.', "").lowercase(), c.getLong(4) / 1000, c.getString(5) ?: ""
                 )
             )
         }
@@ -131,6 +132,7 @@ fun App() {
     var eqPreset by remember { mutableStateOf(prefs.getInt("eq", 0)) }
     var tab by remember { mutableStateOf(0) }
     var tick by remember { mutableStateOf(0) }
+    var full by remember { mutableStateOf(false) }
 
     var controller by remember { mutableStateOf<MediaController?>(null) }
     var playing by remember { mutableStateOf(false) }
@@ -190,6 +192,12 @@ fun App() {
         else -> shown
     }
 
+    BackHandler(enabled = full) { full = false }
+    if (full && curTitle.isNotEmpty()) {
+        NowPlaying(songs.find { it.id.toString() == curId }, playing, pos, dur, shuffle, repeat, controller, eqPreset,
+            { eqPreset = (eqPreset + 1) % EQ_PRESETS.size; prefs.edit().putInt("eq", eqPreset).apply() },
+            prefs, { full = false })
+    } else {
     Column(Modifier.fillMaxSize().background(Bg).padding(16.dp).statusBarsPadding()) {
         Text("root@neon-music:~# ls ~/musica", color = Neon, fontFamily = Mono, fontSize = 12.sp)
         Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -248,7 +256,8 @@ fun App() {
         }
         if (curTitle.isNotEmpty()) {
             Column(Modifier.fillMaxWidth().border(1.dp, Neon).padding(12.dp)) {
-                Text("▶ $curTitle", color = Neon, fontFamily = Mono, fontSize = 13.sp, maxLines = 1)
+                Text("▶ $curTitle  ⤢", color = Neon, fontFamily = Mono, fontSize = 13.sp, maxLines = 1,
+                    modifier = Modifier.fillMaxWidth().clickable { full = true }.padding(vertical = 8.dp))
                 Eq(playing, EQ_PRESETS[eqPreset]) {
                     eqPreset = (eqPreset + 1) % EQ_PRESETS.size
                     prefs.edit().putInt("eq", eqPreset).apply()
@@ -281,5 +290,6 @@ fun App() {
                 }
             }
         }
+    }
     }
 }
