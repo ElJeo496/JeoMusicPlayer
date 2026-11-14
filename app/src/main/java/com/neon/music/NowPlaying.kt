@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -168,7 +169,6 @@ fun Viz(style: Int, colors: List<Color>, playing: Boolean, speed: Float, bright:
                 }
             }
             6 -> {
-                drawRect(brush = Brush.linearGradient(colors), alpha = 0.9f)
                 val n = 71; val bw = w / n
                 for (i in 0 until n) {
                     val a = amp(i, t) * k * h * 0.42f + 2f
@@ -373,7 +373,7 @@ fun NowPlaying(
                     modifier = Modifier.clickable { onClose() }.padding(vertical = 12.dp, horizontal = 4.dp))
                 Spacer(Modifier.weight(1f))
                 Text(if (menu) "⚙ OPCIONES ▴" else "⚙ OPCIONES ▾", color = Neon, fontFamily = Mono, fontSize = 11.sp,
-                    modifier = Modifier.border(1.dp, Neon).clickable { menu = !menu }
+                    modifier = Modifier.clickable { menu = !menu }
                         .padding(horizontal = 10.dp, vertical = 12.dp))
             }
             Spacer(Modifier.height(8.dp))
@@ -393,15 +393,22 @@ fun NowPlaying(
                             drawLine(Neon.copy(alpha = 0.3f), ctr + Offset(cos(a) * r1, sin(a) * r1),
                                 ctr + Offset(cos(a) * r2, sin(a) * r2), 2f)
                         }
-                        drawArc(color = Neon, startAngle = -90f, sweepAngle = 360f * progress, useCenter = false,
-                            topLeft = Offset(6f, 6f), size = GSize(w - 12f, size.height - 12f),
-                            style = Stroke(8f, cap = StrokeCap.Round))
+                        rotate(-90f, ctr) {
+                            drawArc(
+                                brush = Brush.sweepGradient(
+                                    0f to Neon.copy(alpha = 0f), progress.coerceIn(0.02f, 1f) to Neon, center = ctr
+                                ),
+                                startAngle = 0f, sweepAngle = 360f * progress, useCenter = false,
+                                topLeft = Offset(6f, 6f), size = GSize(w - 12f, size.height - 12f),
+                                style = Stroke(8f, cap = StrokeCap.Round)
+                            )
+                        }
                         val ang = (-90f + 360f * progress) * PI.toFloat() / 180f
                         drawCircle(Neon, 12f, ctr + Offset(cos(ang) * r0, sin(ang) * r0))
                         drawCircle(Accent2, 8f, ctr + Offset(-r0, 0f))
                     }
                     Stage(mode, style, colors, playing, speed, bright, blurAmt, cover, lrc, plain, pos, hasAll, song, grant,
-                        Modifier.fillMaxSize(0.66f).clip(CircleShape).border(2.dp, Neon, CircleShape))
+                        Modifier.fillMaxSize(0.8f).clip(CircleShape).border(2.dp, Neon, CircleShape))
                 }
                 Viz(style, colors, playing, speed, bright, Modifier.fillMaxWidth().height(60.dp))
                 Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -441,14 +448,6 @@ fun NowPlaying(
                 }
                 IconBtn(7) { c?.let { it.stop(); it.clearMediaItems() }; onClose() }
             }
-            if (skin == 0) Text(
-                "⚙ vista · visualizador · colores · velocidad · brillo " + (if (menu) "▾" else "▴"),
-                color = Dim, fontFamily = Mono, fontSize = 11.sp,
-                modifier = Modifier.padding(top = 14.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                    .background(Color(0x66142846))
-                    .border(1.dp, Neon.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                    .clickable { menu = !menu }.padding(14.dp)
-            )
             Spacer(Modifier.height(if (menu) 360.dp else 16.dp))
         }
         if (menu) Box(
