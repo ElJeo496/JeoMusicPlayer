@@ -58,19 +58,32 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import kotlinx.coroutines.delay
 
-val Neon = Color(0xFF00FFD5)
+object ThemeState {
+    var accent by mutableStateOf(Color(0xFF19B5FF))
+    var accent2 by mutableStateOf(Color(0xFFFF7A1A))
+}
+val Neon: Color get() = ThemeState.accent
+val Accent2: Color get() = ThemeState.accent2
+val PAL_ACCENT = listOf(
+    Color(0xFF19B5FF) to Color(0xFFFF7A1A),
+    Color(0xFF19B5FF) to Color(0xFF00FFD5),
+    Color(0xFF39FF88) to Color(0xFF00C2A8),
+    Color(0xFFFFE600) to Color(0xFFFF2D2D),
+    Color(0xFF00FFD5) to Color(0xFFFF4FD8)
+)
 val Bg = Color(0xFF070B10)
 val Dim = Color(0xFF778899)
 val Mono = FontFamily.Monospace
 val AUDIO_URI = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
 
 val EQ_PRESETS = listOf(
+    listOf(Color(0xFF19B5FF), Color(0xFFFF7A1A)),
+    listOf(Color(0xFF19B5FF), Color(0xFF00FFD5)),
+    listOf(Color(0xFF39FF88), Color(0xFF0A8A5A)),
     listOf(Color(0xFFFF2D2D), Color(0xFFFFE600), Color(0xFF00FF5A)),
-    listOf(Color(0xFFFF4FD8), Color(0xFF3D7BFF)),
-    listOf(Color.Red, Color.Yellow, Color.Green, Color.Cyan, Color.Blue, Color.Magenta),
-    listOf(Neon, Neon)
+    listOf(Color.Red, Color.Yellow, Color.Green, Color.Cyan, Color.Blue, Color.Magenta)
 )
-val EQ_NAMES = listOf("carro", "azul-rosa", "arcoíris", "neón")
+val EQ_NAMES = listOf("fuego-hielo", "acero", "carbono-verde", "carro", "arcoíris")
 
 data class Song(val id: Long, val title: String, val artist: String, val ext: String, val sec: Long, val path: String = "", val mod: Long = 0, val album: String = "")
 
@@ -163,333 +176,4 @@ fun HomeIcon(kind: Int) {
             }
             1 -> {
                 drawCircle(Neon, u * 0.6f, Offset(c.x, c.y - u * 0.5f), style = st)
-                drawArc(color = Neon, startAngle = 180f, sweepAngle = 180f, useCenter = false,
-                    topLeft = Offset(c.x - u, c.y + u * 0.1f), size = GSize(u * 2f, u * 1.6f), style = st)
-            }
-            2 -> {
-                drawCircle(Neon, u * 1.1f, c, style = st)
-                drawCircle(Neon, u * 0.3f, c, style = st)
-            }
-            3 -> {
-                drawRoundRect(Neon, Offset(c.x - u * 1.2f, c.y - u * 0.7f), GSize(u * 2.4f, u * 1.6f), CornerRadius(6f, 6f), style = st)
-                drawLine(Neon, Offset(c.x - u * 1.2f, c.y - u * 0.7f), Offset(c.x - u * 0.4f, c.y - u * 1.1f), 3f, StrokeCap.Round)
-            }
-            4 -> {
-                drawCircle(Neon, u * 0.55f, Offset(c.x - u * 0.5f, c.y - u * 0.3f))
-                drawCircle(Neon, u * 0.55f, Offset(c.x + u * 0.5f, c.y - u * 0.3f))
-                val p = Path()
-                p.moveTo(c.x - u * 1.0f, c.y - u * 0.05f); p.lineTo(c.x + u * 1.0f, c.y - u * 0.05f)
-                p.lineTo(c.x, c.y + u * 1.1f); p.close()
-                drawPath(p, Neon)
-            }
-            5 -> {
-                drawCircle(Neon, u * 1.2f, c, style = st)
-                drawLine(Neon, c, Offset(c.x, c.y - u * 0.8f), 3f, StrokeCap.Round)
-                drawLine(Neon, c, Offset(c.x + u * 0.6f, c.y + u * 0.3f), 3f, StrokeCap.Round)
-            }
-            6 -> {
-                drawRoundRect(Neon, Offset(c.x - u * 1.2f, c.y - u * 0.6f), GSize(u * 2.4f, u * 1.7f), CornerRadius(6f, 6f), style = st)
-                drawRoundRect(Neon, Offset(c.x - u * 0.5f, c.y - u * 1.1f), GSize(u * 1.0f, u * 0.5f), CornerRadius(4f, 4f), style = st)
-            }
-            else -> {
-                drawCircle(Neon, u * 1.1f, c, style = st)
-                drawCircle(Neon, u * 0.4f, c, style = st)
-            }
-        }
-    }
-}
-
-@Composable
-fun HomeRow(kind: Int, title: String, count: String, enabled: Boolean = true, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable(enabled = enabled) { onClick() }.padding(vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        HomeIcon(kind)
-        Column(Modifier.weight(1f).padding(start = 16.dp)) {
-            Text(title, color = if (enabled) Color(0xFFCCFFEE) else Dim, fontFamily = Mono, fontSize = 15.sp)
-            if (count.isNotEmpty()) Text(count, color = Dim, fontFamily = Mono, fontSize = 11.sp)
-        }
-        Text("›", color = Dim, fontSize = 22.sp)
-    }
-}
-
-@Composable
-fun App() {
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    val prefs = remember { ctx.getSharedPreferences("jeo", Context.MODE_PRIVATE) }
-    var songs by remember { mutableStateOf(listOf<Song>()) }
-    var hidden by remember { mutableStateOf((prefs.getStringSet("hidden", setOf("opus", "amr")) ?: setOf()).toSet()) }
-    var favs by remember { mutableStateOf((prefs.getStringSet("favs", emptySet()) ?: setOf()).toSet()) }
-    var eqPreset by remember { mutableStateOf(prefs.getInt("eq", 0)) }
-    var tab by remember { mutableStateOf(prefs.getInt("tab", 0)) }
-    var sort by remember { mutableStateOf(prefs.getInt("sort", 0)) }
-    var tick by remember { mutableStateOf(0) }
-    var full by remember { mutableStateOf(false) }
-    var screen by remember { mutableStateOf("home") }
-    var kind by remember { mutableStateOf("artist") }
-    var selected by remember { mutableStateOf<String?>(null) }
-
-    var controller by remember { mutableStateOf<MediaController?>(null) }
-    var playing by remember { mutableStateOf(false) }
-    var curId by remember { mutableStateOf("") }
-    var curTitle by remember { mutableStateOf("") }
-    var curArtist by remember { mutableStateOf("") }
-    var shuffle by remember { mutableStateOf(false) }
-    var repeat by remember { mutableStateOf(Player.REPEAT_MODE_OFF) }
-    var pos by remember { mutableStateOf(0L) }
-    var dur by remember { mutableStateOf(0L) }
-
-    DisposableEffect(Unit) {
-        val token = SessionToken(ctx, ComponentName(ctx, PlaybackService::class.java))
-        val f = MediaController.Builder(ctx, token).buildAsync()
-        f.addListener({ controller = f.get() }, ContextCompat.getMainExecutor(ctx))
-        onDispose { MediaController.releaseFuture(f) }
-    }
-    DisposableEffect(controller) {
-        val c = controller
-        val l = object : Player.Listener {
-            override fun onEvents(p: Player, events: Player.Events) {
-                playing = p.isPlaying
-                curId = p.currentMediaItem?.mediaId ?: ""
-                curTitle = p.mediaMetadata.title?.toString() ?: ""
-                curArtist = p.mediaMetadata.artist?.toString() ?: ""
-                shuffle = p.shuffleModeEnabled
-                repeat = p.repeatMode
-                prefs.edit().putBoolean("shuffle", p.shuffleModeEnabled).putInt("repeat", p.repeatMode).apply()
-            }
-        }
-        if (c != null) {
-            c.shuffleModeEnabled = prefs.getBoolean("shuffle", false)
-            c.repeatMode = prefs.getInt("repeat", Player.REPEAT_MODE_OFF)
-            c.addListener(l)
-            playing = c.isPlaying; curId = c.currentMediaItem?.mediaId ?: ""
-            curTitle = c.mediaMetadata.title?.toString() ?: ""
-            curArtist = c.mediaMetadata.artist?.toString() ?: ""
-            shuffle = c.shuffleModeEnabled; repeat = c.repeatMode
-        }
-        onDispose { c?.removeListener(l) }
-    }
-    LaunchedEffect(controller) {
-        while (true) {
-            controller?.let { pos = it.currentPosition; dur = it.duration.coerceAtLeast(0L) }
-            delay(500)
-        }
-    }
-
-    val perm = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
-               else Manifest.permission.READ_EXTERNAL_STORAGE
-    val perms = if (Build.VERSION.SDK_INT >= 33) arrayOf(perm, Manifest.permission.POST_NOTIFICATIONS) else arrayOf(perm)
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
-        if (r[perm] == true) songs = loadSongs(ctx)
-    }
-    LaunchedEffect(Unit) { launcher.launch(perms) }
-
-    val exts = songs.map { it.ext }.filter { it.isNotEmpty() }.distinct().sorted()
-    val shown = songs.filter { it.ext !in hidden && it.sec >= 30 }
-    val counts = remember(songs, tick) { songs.associate { it.id to prefs.getInt("p${it.id}", 0) } }
-    val sorted = if (sort == 0) shown.sortedBy { it.title.lowercase() } else shown.sortedByDescending { it.mod }
-    val sel = selected
-    val list = if (sel != null) sorted.filter { keyOf(kind, it) == sel } else when (tab) {
-        1 -> sorted.filter { it.id.toString() in favs }
-        2 -> shown.filter { (counts[it.id] ?: 0) > 0 }.sortedByDescending { counts[it.id] ?: 0 }
-        else -> sorted
-    }
-
-    val goBack: () -> Unit = {
-        when {
-            full -> full = false
-            screen == "songs" && selected != null -> { selected = null; screen = "groups" }
-            else -> { selected = null; screen = "home" }
-        }
-    }
-    BackHandler(enabled = full || screen != "home") { goBack() }
-
-    if (full && curTitle.isNotEmpty()) {
-        NowPlaying(songs.find { it.id.toString() == curId }, playing, pos, dur, shuffle, repeat, controller, eqPreset,
-            { eqPreset = (eqPreset + 1) % EQ_PRESETS.size; prefs.edit().putInt("eq", eqPreset).apply() },
-            prefs, { full = false })
-    } else {
-    Column(Modifier.fillMaxSize().background(Bg).padding(16.dp).statusBarsPadding()) {
-        Column(Modifier.weight(1f)) {
-            if (screen == "home") {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                    Text("root@neon-music:~# biblioteca", color = Neon, fontFamily = Mono, fontSize = 12.sp,
-                        modifier = Modifier.padding(vertical = 8.dp))
-                    HomeRow(0, "Todas las canciones", "${shown.size} canciones") { tab = 0; selected = null; screen = "songs" }
-                    HomeRow(1, "Artistas", "${shown.map { keyOf("artist", it) }.distinct().size} artistas") { kind = "artist"; screen = "groups" }
-                    HomeRow(2, "Álbumes", "${shown.map { keyOf("album", it) }.distinct().size} álbumes") { kind = "album"; screen = "groups" }
-                    HomeRow(3, "Carpetas", "${shown.map { keyOf("folder", it) }.distinct().size} carpetas") { kind = "folder"; screen = "groups" }
-                    HomeRow(4, "Favorita", "${shown.count { it.id.toString() in favs }} canciones") { tab = 1; selected = null; screen = "songs" }
-                    HomeRow(5, "Más escuchadas", "${shown.count { (counts[it.id] ?: 0) > 0 }} canciones") { tab = 2; selected = null; screen = "songs" }
-                    HomeRow(6, "Caja de herramientas", "próximamente", false) { }
-                    HomeRow(7, "Ajustes", "próximamente", false) { }
-                }
-            } else if (screen == "groups") {
-                val groups = shown.groupBy { keyOf(kind, it) }.toList().sortedBy { labelOf(kind, it.first).lowercase() }
-                Text("◀ " + when (kind) { "artist" -> "Artistas"; "album" -> "Álbumes"; else -> "Carpetas" },
-                    color = Neon, fontFamily = Mono, fontSize = 13.sp,
-                    modifier = Modifier.clickable { goBack() }.padding(vertical = 10.dp))
-                LazyColumn(Modifier.weight(1f)) {
-                    items(groups) { g ->
-                        Row(
-                            Modifier.fillMaxWidth().clickable { selected = g.first; screen = "songs" }.padding(vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(labelOf(kind, g.first), color = Color(0xFFCCFFEE), fontFamily = Mono, fontSize = 14.sp, maxLines = 1)
-                                Text("${g.second.size} canciones", color = Dim, fontFamily = Mono, fontSize = 11.sp)
-                            }
-                            Text("›", color = Dim, fontSize = 22.sp)
-                        }
-                    }
-                }
-            } else {
-                Text("◀ " + (sel?.let { labelOf(kind, it) } ?: "biblioteca"), color = Neon, fontFamily = Mono, fontSize = 13.sp,
-                    maxLines = 1, modifier = Modifier.clickable { goBack() }.padding(vertical = 10.dp))
-                if (sel == null) {
-                    Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("TODAS", "♥ ME ENCANTA", "MÁS ESCUCHADAS").forEachIndexed { i, n ->
-                            Text(
-                                n, color = if (tab == i) Neon else Dim, fontFamily = Mono, fontSize = 11.sp,
-                                modifier = Modifier.border(1.dp, if (tab == i) Neon else Color(0xFF223344))
-                                    .clickable { tab = i; prefs.edit().putInt("tab", i).apply() }
-                                    .padding(horizontal = 10.dp, vertical = 12.dp)
-                            )
-                        }
-                    }
-                }
-                Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("filtro .ext (toca):", color = Dim, fontFamily = Mono, fontSize = 11.sp)
-                    Spacer(Modifier.weight(1f))
-                    Text(if (sort == 0) "↕ NOMBRE A-Z" else "↕ FECHA MODIF.", color = Neon, fontFamily = Mono, fontSize = 11.sp,
-                        modifier = Modifier.border(1.dp, Neon)
-                            .clickable { sort = 1 - sort; prefs.edit().putInt("sort", sort).apply() }
-                            .padding(horizontal = 10.dp, vertical = 12.dp))
-                }
-                Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    exts.take(8).forEach { e ->
-                        val on = e !in hidden
-                        Text(
-                            ".$e", color = if (on) Neon else Color(0xFF556677), fontFamily = Mono, fontSize = 12.sp,
-                            modifier = Modifier
-                                .border(1.dp, if (on) Neon else Color(0xFF223344))
-                                .clickable {
-                                    hidden = if (on) hidden + e else hidden - e
-                                    prefs.edit().putStringSet("hidden", hidden).apply()
-                                }
-                                .padding(horizontal = 10.dp, vertical = 8.dp)
-                        )
-                    }
-                }
-                LazyColumn(Modifier.weight(1f)) {
-                    itemsIndexed(list) { idx, s ->
-                        Row(
-                            Modifier.fillMaxWidth().clickable {
-                                controller?.let { c ->
-                                    c.setMediaItems(list.map { toItem(it) }, idx, 0L)
-                                    c.prepare(); c.play()
-                                    full = true
-                                }
-                                prefs.edit().putInt("p${s.id}", (counts[s.id] ?: 0) + 1).apply(); tick++
-                            }.padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(s.title, color = if (curId == s.id.toString()) Neon else Color(0xFFCCFFEE),
-                                    fontFamily = Mono, fontSize = 14.sp)
-                                Text("${s.artist} · .${s.ext} · ${fmt(s.sec)}", color = Dim, fontFamily = Mono, fontSize = 11.sp)
-                            }
-                            val fav = s.id.toString() in favs
-                            Text(
-                                if (fav) "♥" else "♡", color = if (fav) Neon else Dim, fontSize = 22.sp,
-                                modifier = Modifier.defaultMinSize(48.dp, 48.dp).clickable {
-                                    favs = if (fav) favs - s.id.toString() else favs + s.id.toString()
-                                    prefs.edit().putStringSet("favs", favs).apply()
-                                }.padding(12.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        if (curTitle.isNotEmpty()) {
-            MiniBar(curTitle, curArtist, curId, playing, pos, dur, EQ_PRESETS[eqPreset],
-                onEq = { eqPreset = (eqPreset + 1) % EQ_PRESETS.size; prefs.edit().putInt("eq", eqPreset).apply() },
-                onPlay = { controller?.let { if (it.isPlaying) it.pause() else it.play() } },
-                onNext = { controller?.seekToNextMediaItem() },
-                onOpen = { full = true })
-        }
-    }
-    }
-}
-
-@Composable
-fun MiniBar(
-    title: String, artist: String, id: String, playing: Boolean, pos: Long, dur: Long, colors: List<Color>,
-    onEq: () -> Unit, onPlay: () -> Unit, onNext: () -> Unit, onOpen: () -> Unit
-) {
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    val bmp by produceState<Bitmap?>(null, id) { value = id.toLongOrNull()?.let { loadCover(ctx, it) } }
-    Column(Modifier.fillMaxWidth().background(Color(0xFF0B141C))) {
-        Eq(playing, colors, 18.dp, onEq)
-        Row(Modifier.fillMaxWidth().clickable { onOpen() }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            val b = bmp
-            if (b != null) Image(b.asImageBitmap(), "portada", Modifier.size(48.dp), contentScale = ContentScale.Crop)
-            else Box(Modifier.size(48.dp).background(Color(0xFF16222C)), contentAlignment = Alignment.Center) {
-                Text("♪", color = Neon, fontSize = 22.sp)
-            }
-            Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                Text(title, color = Color(0xFFCCFFEE), fontFamily = Mono, fontSize = 14.sp, maxLines = 1)
-                Text(artist, color = Dim, fontFamily = Mono, fontSize = 11.sp, maxLines = 1)
-            }
-            PlayRing(playing, if (dur > 0) pos.toFloat() / dur else 0f, onPlay)
-            MiniIcon(0, onNext)
-            MiniIcon(1, onOpen)
-        }
-    }
-}
-
-@Composable
-fun PlayRing(playing: Boolean, progress: Float, onClick: () -> Unit) {
-    Canvas(Modifier.size(48.dp).clickable { onClick() }) {
-        val w = size.width
-        val c = Offset(w / 2f, w / 2f)
-        val u = w * 0.17f
-        val pad = 3f
-        drawCircle(Neon.copy(alpha = 0.25f), w / 2f - pad, c, style = Stroke(4f))
-        drawArc(
-            color = Neon, startAngle = -90f, sweepAngle = 360f * progress.coerceIn(0f, 1f), useCenter = false,
-            topLeft = Offset(pad, pad), size = GSize(w - 2 * pad, w - 2 * pad), style = Stroke(4f, cap = StrokeCap.Round)
-        )
-        if (playing) {
-            drawRect(Neon, Offset(c.x - u * 0.9f, c.y - u), GSize(u * 0.7f, u * 2f))
-            drawRect(Neon, Offset(c.x + u * 0.2f, c.y - u), GSize(u * 0.7f, u * 2f))
-        } else {
-            val p = Path()
-            p.moveTo(c.x - u * 0.7f, c.y - u * 1.2f); p.lineTo(c.x - u * 0.7f, c.y + u * 1.2f)
-            p.lineTo(c.x + u * 1.1f, c.y); p.close()
-            drawPath(p, Neon)
-        }
-    }
-}
-
-@Composable
-fun MiniIcon(kind: Int, onClick: () -> Unit) {
-    Canvas(Modifier.size(44.dp).clickable { onClick() }) {
-        val w = size.width
-        val c = Offset(w / 2f, w / 2f)
-        val u = w * 0.2f
-        if (kind == 0) {
-            val p = Path()
-            p.moveTo(c.x - u * 1.1f, c.y - u); p.lineTo(c.x - u * 1.1f, c.y + u)
-            p.lineTo(c.x + u * 0.7f, c.y); p.close()
-            drawPath(p, Neon)
-            drawRect(Neon, Offset(c.x + u * 0.85f, c.y - u), GSize(u * 0.35f, u * 2f))
-        } else {
-            for (i in 0..2) drawLine(Neon, Offset(c.x - u * 1.3f, c.y - u + i * u), Offset(c.x + u * 0.5f, c.y - u + i * u), 3f, StrokeCap.Round)
-            drawCircle(Neon, u * 0.45f, Offset(c.x + u * 0.9f, c.y + u))
-            drawLine(Neon, Offset(c.x + u * 1.3f, c.y + u), Offset(c.x + u * 1.3f, c.y - u * 0.5f), 3f, StrokeCap.Round)
-        }
-    }
-}
+                drawArc(color =
