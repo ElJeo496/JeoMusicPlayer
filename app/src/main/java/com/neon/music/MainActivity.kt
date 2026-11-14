@@ -35,6 +35,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.graphics.Bitmap
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size as GSize
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.Dp
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -57,7 +68,7 @@ val EQ_PRESETS = listOf(
 )
 val EQ_NAMES = listOf("carro", "azul-rosa", "arcoíris", "neón")
 
-data class Song(val id: Long, val title: String, val artist: String, val ext: String, val sec: Long, val path: String = "")
+data class Song(val id: Long, val title: String, val artist: String, val ext: String, val sec: Long, val path: String = "", val mod: Long = 0)
 
 fun fmt(sec: Long) = "%d:%02d".format(sec / 60, sec % 60)
 
@@ -65,14 +76,15 @@ fun loadSongs(ctx: Context): List<Song> {
     val out = mutableListOf<Song>()
     val cols = arrayOf(
         MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST,
-        MediaStore.Audio.Media.DISPLAY_NAME, MediaStore.Audio.Media.DURATION, MediaStore.Audio.Media.DATA
+        MediaStore.Audio.Media.DISPLAY_NAME, MediaStore.Audio.Media.DURATION, MediaStore.Audio.Media.DATA,
+        MediaStore.Audio.Media.DATE_MODIFIED
     )
     ctx.contentResolver.query(AUDIO_URI, cols, null, null, MediaStore.Audio.Media.TITLE)?.use { c ->
         while (c.moveToNext()) {
             out.add(
                 Song(
                     c.getLong(0), c.getString(1) ?: "?", c.getString(2) ?: "",
-                    (c.getString(3) ?: "").substringAfterLast('.', "").lowercase(), c.getLong(4) / 1000, c.getString(5) ?: ""
+                    (c.getString(3) ?: "").substringAfterLast('.', "").lowercase(), c.getLong(4) / 1000, c.getString(5) ?: "", c.getLong(6)
                 )
             )
         }
@@ -94,20 +106,20 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun Eq(playing: Boolean, colors: List<Color>, onTap: () -> Unit) {
+fun Eq(playing: Boolean, colors: List<Color>, h: Dp = 40.dp, onTap: () -> Unit) {
     val t = rememberInfiniteTransition(label = "eq")
     Row(
-        Modifier.fillMaxWidth().height(40.dp).clickable { onTap() },
+        Modifier.fillMaxWidth().height(h).clickable { onTap() },
         horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.Bottom
     ) {
         for (i in 0 until 24) {
-            val h by t.animateFloat(
+            val bar by t.animateFloat(
                 0.15f, 1f,
                 infiniteRepeatable(tween(450 + (i * 97) % 700, easing = LinearEasing), RepeatMode.Reverse),
                 label = "b$i"
             )
             Box(
-                Modifier.weight(1f).fillMaxHeight(if (playing) h else 0.1f)
+                Modifier.weight(1f).fillMaxHeight(if (playing) bar else 0.1f)
                     .background(Brush.verticalGradient(colors))
             )
         }
@@ -131,6 +143,7 @@ fun App() {
     var favs by remember { mutableStateOf((prefs.getStringSet("favs", emptySet()) ?: setOf()).toSet()) }
     var eqPreset by remember { mutableStateOf(prefs.getInt("eq", 0)) }
     var tab by remember { mutableStateOf(prefs.getInt("tab", 0)) }
+    var sort by remember { mutableStateOf(prefs.getInt("sort", 0)) }
     var tick by remember { mutableStateOf(0) }
     var full by remember { mutableStateOf(false) }
 
@@ -138,6 +151,7 @@ fun App() {
     var playing by remember { mutableStateOf(false) }
     var curId by remember { mutableStateOf("") }
     var curTitle by remember { mutableStateOf("") }
+    var curArtist by remember { mutableStateOf("") }
     var shuffle by remember { mutableStateOf(false) }
     var repeat by remember { mutableStateOf(Player.REPEAT_MODE_OFF) }
     var pos by remember { mutableStateOf(0L) }
@@ -156,6 +170,7 @@ fun App() {
                 playing = p.isPlaying
                 curId = p.currentMediaItem?.mediaId ?: ""
                 curTitle = p.mediaMetadata.title?.toString() ?: ""
+                curArtist = p.mediaMetadata.artist?.toString() ?: ""
                 shuffle = p.shuffleModeEnabled
                 repeat = p.repeatMode
                 prefs.edit().putBoolean("shuffle", p.shuffleModeEnabled).putInt("repeat", p.repeatMode).apply()
@@ -167,6 +182,7 @@ fun App() {
             c.addListener(l)
             playing = c.isPlaying; curId = c.currentMediaItem?.mediaId ?: ""
             curTitle = c.mediaMetadata.title?.toString() ?: ""
+            curArtist = c.mediaMetadata.artist?.toString() ?: ""
             shuffle = c.shuffleModeEnabled; repeat = c.repeatMode
         }
         onDispose { c?.removeListener(l) }
@@ -189,10 +205,11 @@ fun App() {
     val exts = songs.map { it.ext }.filter { it.isNotEmpty() }.distinct().sorted()
     val shown = songs.filter { it.ext !in hidden && it.sec >= 30 }
     val counts = remember(songs, tick) { songs.associate { it.id to prefs.getInt("p${it.id}", 0) } }
+    val sorted = if (sort == 0) shown.sortedBy { it.title.lowercase() } else shown.sortedByDescending { it.mod }
     val list = when (tab) {
-        1 -> shown.filter { it.id.toString() in favs }
+        1 -> sorted.filter { it.id.toString() in favs }
         2 -> shown.filter { (counts[it.id] ?: 0) > 0 }.sortedByDescending { counts[it.id] ?: 0 }
-        else -> shown
+        else -> sorted
     }
 
     BackHandler(enabled = full) { full = false }
@@ -212,8 +229,14 @@ fun App() {
                 )
             }
         }
-        Text("filtro .ext (toca para ocultar/mostrar):", color = Dim, fontFamily = Mono, fontSize = 11.sp,
-            modifier = Modifier.padding(top = 10.dp))
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("filtro .ext (toca):", color = Dim, fontFamily = Mono, fontSize = 11.sp)
+            Spacer(Modifier.weight(1f))
+            Text(if (sort == 0) "↕ NOMBRE A-Z" else "↕ FECHA MODIF.", color = Neon, fontFamily = Mono, fontSize = 11.sp,
+                modifier = Modifier.border(1.dp, Neon)
+                    .clickable { sort = 1 - sort; prefs.edit().putInt("sort", sort).apply() }
+                    .padding(horizontal = 10.dp, vertical = 12.dp))
+        }
         Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             exts.take(8).forEach { e ->
                 val on = e !in hidden
@@ -259,42 +282,82 @@ fun App() {
             }
         }
         if (curTitle.isNotEmpty()) {
-            Column(Modifier.fillMaxWidth().border(1.dp, Neon).padding(12.dp)) {
-                Text("▶ $curTitle  ⤢", color = Neon, fontFamily = Mono, fontSize = 13.sp, maxLines = 1,
-                    modifier = Modifier.fillMaxWidth().clickable { full = true }.padding(vertical = 8.dp))
-                Eq(playing, EQ_PRESETS[eqPreset]) {
-                    eqPreset = (eqPreset + 1) % EQ_PRESETS.size
-                    prefs.edit().putInt("eq", eqPreset).apply()
-                }
-                Text("eq: ${EQ_NAMES[eqPreset]} (toca para cambiar)", color = Dim, fontFamily = Mono, fontSize = 10.sp)
-                Slider(
-                    value = pos.toFloat().coerceAtMost(dur.toFloat().coerceAtLeast(1f)),
-                    onValueChange = { pos = it.toLong(); controller?.seekTo(it.toLong()) },
-                    valueRange = 0f..dur.toFloat().coerceAtLeast(1f),
-                    colors = SliderDefaults.colors(thumbColor = Neon, activeTrackColor = Neon)
-                )
-                Text("${fmt(pos / 1000)} / ${fmt(dur / 1000)}", color = Dim, fontFamily = Mono, fontSize = 11.sp)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically) {
-                    IconBtn(4, shuffle) { controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }
-                    IconBtn(0) { controller?.seekToPreviousMediaItem() }
-                    IconBtn(if (playing) 2 else 1, big = true) {
-                        controller?.let { if (it.isPlaying) it.pause() else it.play() }
-                    }
-                    IconBtn(3) { controller?.seekToNextMediaItem() }
-                    IconBtn(if (repeat == Player.REPEAT_MODE_ONE) 6 else 5, repeat != Player.REPEAT_MODE_OFF) {
-                        controller?.let {
-                            it.repeatMode = when (it.repeatMode) {
-                                Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
-                                Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
-                                else -> Player.REPEAT_MODE_OFF
-                            }
-                        }
-                    }
-                    IconBtn(7) { controller?.let { it.stop(); it.clearMediaItems() }; curTitle = "" }
-                }
-            }
+            MiniBar(curTitle, curArtist, curId, playing, pos, dur, EQ_PRESETS[eqPreset],
+                onEq = { eqPreset = (eqPreset + 1) % EQ_PRESETS.size; prefs.edit().putInt("eq", eqPreset).apply() },
+                onPlay = { controller?.let { if (it.isPlaying) it.pause() else it.play() } },
+                onNext = { controller?.seekToNextMediaItem() },
+                onOpen = { full = true })
         }
     }
+    }
+}
+
+@Composable
+fun MiniBar(
+    title: String, artist: String, id: String, playing: Boolean, pos: Long, dur: Long, colors: List<Color>,
+    onEq: () -> Unit, onPlay: () -> Unit, onNext: () -> Unit, onOpen: () -> Unit
+) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val bmp by produceState<Bitmap?>(null, id) { value = id.toLongOrNull()?.let { loadCover(ctx, it) } }
+    Column(Modifier.fillMaxWidth().background(Color(0xFF0B141C)).border(1.dp, Neon)) {
+        Eq(playing, colors, 18.dp, onEq)
+        Row(Modifier.fillMaxWidth().clickable { onOpen() }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            val b = bmp
+            if (b != null) Image(b.asImageBitmap(), "portada", Modifier.size(48.dp), contentScale = ContentScale.Crop)
+            else Box(Modifier.size(48.dp).border(1.dp, Neon), contentAlignment = Alignment.Center) {
+                Text("♪", color = Neon, fontSize = 22.sp)
+            }
+            Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                Text(title, color = Color(0xFFCCFFEE), fontFamily = Mono, fontSize = 14.sp, maxLines = 1)
+                Text(artist, color = Dim, fontFamily = Mono, fontSize = 11.sp, maxLines = 1)
+            }
+            PlayRing(playing, if (dur > 0) pos.toFloat() / dur else 0f, onPlay)
+            MiniIcon(0, onNext)
+            MiniIcon(1, onOpen)
+        }
+    }
+}
+
+@Composable
+fun PlayRing(playing: Boolean, progress: Float, onClick: () -> Unit) {
+    Canvas(Modifier.size(48.dp).clickable { onClick() }) {
+        val w = size.width
+        val c = Offset(w / 2f, w / 2f)
+        val u = w * 0.17f
+        val pad = 3f
+        drawCircle(Neon.copy(alpha = 0.25f), w / 2f - pad, c, style = Stroke(4f))
+        drawArc(
+            color = Neon, startAngle = -90f, sweepAngle = 360f * progress.coerceIn(0f, 1f), useCenter = false,
+            topLeft = Offset(pad, pad), size = GSize(w - 2 * pad, w - 2 * pad), style = Stroke(4f, cap = StrokeCap.Round)
+        )
+        if (playing) {
+            drawRect(Neon, Offset(c.x - u * 0.9f, c.y - u), GSize(u * 0.7f, u * 2f))
+            drawRect(Neon, Offset(c.x + u * 0.2f, c.y - u), GSize(u * 0.7f, u * 2f))
+        } else {
+            val p = Path()
+            p.moveTo(c.x - u * 0.7f, c.y - u * 1.2f); p.lineTo(c.x - u * 0.7f, c.y + u * 1.2f)
+            p.lineTo(c.x + u * 1.1f, c.y); p.close()
+            drawPath(p, Neon)
+        }
+    }
+}
+
+@Composable
+fun MiniIcon(kind: Int, onClick: () -> Unit) {
+    Canvas(Modifier.size(44.dp).clickable { onClick() }) {
+        val w = size.width
+        val c = Offset(w / 2f, w / 2f)
+        val u = w * 0.2f
+        if (kind == 0) {
+            val p = Path()
+            p.moveTo(c.x - u * 1.1f, c.y - u); p.lineTo(c.x - u * 1.1f, c.y + u)
+            p.lineTo(c.x + u * 0.7f, c.y); p.close()
+            drawPath(p, Neon)
+            drawRect(Neon, Offset(c.x + u * 0.85f, c.y - u), GSize(u * 0.35f, u * 2f))
+        } else {
+            for (i in 0..2) drawLine(Neon, Offset(c.x - u * 1.3f, c.y - u + i * u), Offset(c.x + u * 0.5f, c.y - u + i * u), 3f, StrokeCap.Round)
+            drawCircle(Neon, u * 0.45f, Offset(c.x + u * 0.9f, c.y + u))
+            drawLine(Neon, Offset(c.x + u * 1.3f, c.y + u), Offset(c.x + u * 1.3f, c.y - u * 0.5f), 3f, StrokeCap.Round)
+        }
     }
 }
