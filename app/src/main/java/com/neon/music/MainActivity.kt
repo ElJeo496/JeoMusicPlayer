@@ -31,6 +31,9 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.Text
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.SolidColor
@@ -277,6 +280,7 @@ fun App() {
     var newName by remember { mutableStateOf("") }
     var addTarget by remember { mutableStateOf<Song?>(null) }
     var delTarget by remember { mutableStateOf<String?>(null) }
+    var plMenu by remember { mutableStateOf(false) }
     SideEffect {
         ThemeState.accent = PAL_ACCENT[eqPreset].first
         ThemeState.accent2 = PAL_ACCENT[eqPreset].second
@@ -497,25 +501,48 @@ fun App() {
             } else {
                 Text("◀ " + (sel?.let { labelOf(kind, it) } ?: "biblioteca"), color = Neon, fontFamily = Mono, fontSize = 13.sp,
                     maxLines = 1, modifier = Modifier.clickable { goBack() }.padding(vertical = 10.dp))
-                if (sel == null) {
-                    Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (sel == null || kind == "playlist") {
+                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
                         listOf("TODAS", "♥ ME ENCANTA", "MÁS ESCUCHADAS").forEachIndexed { i, n ->
                             Text(
-                                n, color = if (tab == i) Neon else Dim, fontFamily = Mono, fontSize = 11.sp,
-                                modifier = Modifier.border(1.dp, if (tab == i) Neon else Color(0xFF223344))
-                                    .clickable { tab = i; prefs.edit().putInt("tab", i).apply() }
-                                    .padding(horizontal = 10.dp, vertical = 12.dp)
+                                n, color = if (sel == null && tab == i) Neon else Dim, fontFamily = Mono, fontSize = 12.sp,
+                                maxLines = 1,
+                                modifier = Modifier.clickable { selected = null; tab = i; prefs.edit().putInt("tab", i).apply() }
+                                    .padding(horizontal = 8.dp, vertical = 12.dp)
                             )
+                        }
+                        Box {
+                            Text(
+                                "LISTAS ▾", color = if (sel != null && kind == "playlist") Neon else Dim,
+                                fontFamily = Mono, fontSize = 12.sp, maxLines = 1,
+                                modifier = Modifier.clickable { plMenu = true }.padding(horizontal = 8.dp, vertical = 12.dp)
+                            )
+                            DropdownMenu(
+                                expanded = plMenu, onDismissRequest = { plMenu = false },
+                                modifier = Modifier.background(Color(0xFF0B141C))
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("+ NUEVA LISTA", color = Neon, fontFamily = Mono, fontSize = 13.sp) },
+                                    onClick = { plMenu = false; addTarget = null; newName = ""; showNew = true }
+                                )
+                                playlists.forEach { (name, ids) ->
+                                    DropdownMenuItem(
+                                        text = { Text("$name (${ids.size})", color = Color(0xFFCCFFEE), fontFamily = Mono, fontSize = 13.sp) },
+                                        onClick = { plMenu = false; kind = "playlist"; selected = name; screen = "songs" }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("filtro .ext (toca):", color = Dim, fontFamily = Mono, fontSize = 11.sp)
                     Spacer(Modifier.weight(1f))
-                    Text(if (sort == 0) "↕ NOMBRE A-Z" else "↕ FECHA MODIF.", color = Neon, fontFamily = Mono, fontSize = 11.sp,
-                        modifier = Modifier.border(1.dp, Neon)
+                    Text(if (sort == 0) "ORDEN: NOMBRE A-Z" else "ORDEN: FECHA MODIF.", color = Neon, fontFamily = Mono, fontSize = 11.sp,
+                        modifier = Modifier
                             .clickable { sort = 1 - sort; prefs.edit().putInt("sort", sort).apply() }
-                            .padding(horizontal = 10.dp, vertical = 12.dp))
+                            .padding(horizontal = 8.dp, vertical = 12.dp))
                 }
                 Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     exts.take(8).forEach { e ->
@@ -523,12 +550,11 @@ fun App() {
                         Text(
                             ".$e", color = if (on) Neon else Color(0xFF556677), fontFamily = Mono, fontSize = 12.sp,
                             modifier = Modifier
-                                .border(1.dp, if (on) Neon else Color(0xFF223344))
                                 .clickable {
                                     hidden = if (on) hidden + e else hidden - e
                                     prefs.edit().putStringSet("hidden", hidden).apply()
                                 }
-                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                                .padding(horizontal = 8.dp, vertical = 12.dp)
                         )
                     }
                 }
