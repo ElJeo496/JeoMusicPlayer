@@ -16,6 +16,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -338,6 +339,9 @@ fun NowPlaying(
             }
             Spacer(Modifier.height(if (menu) 360.dp else 16.dp))
         }
+        if (menu) Box(
+            Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { menu = false }
+        )
         if (menu) Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max = 380.dp)
                 .background(Color(0xF00B141C)).border(1.dp, Neon)
