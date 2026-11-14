@@ -176,4 +176,4 @@ fun HomeIcon(kind: Int) {
             }
             1 -> {
                 drawCircle(Neon, u * 0.6f, Offset(c.x, c.y - u * 0.5f), style = st)
-                drawArc(color =
+                drawArc(color = Neon,
