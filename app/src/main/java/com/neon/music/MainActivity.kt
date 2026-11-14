@@ -24,6 +24,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -68,7 +72,7 @@ val EQ_PRESETS = listOf(
 )
 val EQ_NAMES = listOf("carro", "azul-rosa", "arcoíris", "neón")
 
-data class Song(val id: Long, val title: String, val artist: String, val ext: String, val sec: Long, val path: String = "", val mod: Long = 0)
+data class Song(val id: Long, val title: String, val artist: String, val ext: String, val sec: Long, val path: String = "", val mod: Long = 0, val album: String = "")
 
 fun fmt(sec: Long) = "%d:%02d".format(sec / 60, sec % 60)
 
@@ -77,14 +81,14 @@ fun loadSongs(ctx: Context): List<Song> {
     val cols = arrayOf(
         MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST,
         MediaStore.Audio.Media.DISPLAY_NAME, MediaStore.Audio.Media.DURATION, MediaStore.Audio.Media.DATA,
-        MediaStore.Audio.Media.DATE_MODIFIED
+        MediaStore.Audio.Media.DATE_MODIFIED, MediaStore.Audio.Media.ALBUM
     )
     ctx.contentResolver.query(AUDIO_URI, cols, null, null, MediaStore.Audio.Media.TITLE)?.use { c ->
         while (c.moveToNext()) {
             out.add(
                 Song(
                     c.getLong(0), c.getString(1) ?: "?", c.getString(2) ?: "",
-                    (c.getString(3) ?: "").substringAfterLast('.', "").lowercase(), c.getLong(4) / 1000, c.getString(5) ?: "", c.getLong(6)
+                    (c.getString(3) ?: "").substringAfterLast('.', "").lowercase(), c.getLong(4) / 1000, c.getString(5) ?: "", c.getLong(6), c.getString(7) ?: ""
                 )
             )
         }
@@ -134,6 +138,82 @@ fun Btn(label: String, on: Boolean = false, onClick: () -> Unit) {
     )
 }
 
+fun clean(x: String) = if (x.isBlank() || x == "<unknown>") "Desconocido" else x
+
+fun keyOf(kind: String, s: Song) = when (kind) {
+    "artist" -> clean(s.artist)
+    "album" -> clean(s.album)
+    else -> s.path.substringBeforeLast('/', "")
+}
+
+fun labelOf(kind: String, k: String) = if (kind == "folder") k.substringAfterLast('/').ifBlank { "/" } else k
+
+@Composable
+fun HomeIcon(kind: Int) {
+    Canvas(Modifier.size(40.dp)) {
+        val w = size.width
+        val c = Offset(w / 2f, w / 2f)
+        val u = w * 0.3f
+        val st = Stroke(3f, cap = StrokeCap.Round)
+        when (kind) {
+            0 -> {
+                drawCircle(Neon, u * 0.45f, Offset(c.x - u * 0.5f, c.y + u * 0.7f), style = st)
+                drawLine(Neon, Offset(c.x - u * 0.05f, c.y + u * 0.7f), Offset(c.x - u * 0.05f, c.y - u * 1.1f), 3f, StrokeCap.Round)
+                drawLine(Neon, Offset(c.x - u * 0.05f, c.y - u * 1.1f), Offset(c.x + u * 0.9f, c.y - u * 0.7f), 3f, StrokeCap.Round)
+            }
+            1 -> {
+                drawCircle(Neon, u * 0.6f, Offset(c.x, c.y - u * 0.5f), style = st)
+                drawArc(color = Neon, startAngle = 180f, sweepAngle = 180f, useCenter = false,
+                    topLeft = Offset(c.x - u, c.y + u * 0.1f), size = GSize(u * 2f, u * 1.6f), style = st)
+            }
+            2 -> {
+                drawCircle(Neon, u * 1.1f, c, style = st)
+                drawCircle(Neon, u * 0.3f, c, style = st)
+            }
+            3 -> {
+                drawRoundRect(Neon, Offset(c.x - u * 1.2f, c.y - u * 0.7f), GSize(u * 2.4f, u * 1.6f), CornerRadius(6f, 6f), style = st)
+                drawLine(Neon, Offset(c.x - u * 1.2f, c.y - u * 0.7f), Offset(c.x - u * 0.4f, c.y - u * 1.1f), 3f, StrokeCap.Round)
+            }
+            4 -> {
+                drawCircle(Neon, u * 0.55f, Offset(c.x - u * 0.5f, c.y - u * 0.3f))
+                drawCircle(Neon, u * 0.55f, Offset(c.x + u * 0.5f, c.y - u * 0.3f))
+                val p = Path()
+                p.moveTo(c.x - u * 1.0f, c.y - u * 0.05f); p.lineTo(c.x + u * 1.0f, c.y - u * 0.05f)
+                p.lineTo(c.x, c.y + u * 1.1f); p.close()
+                drawPath(p, Neon)
+            }
+            5 -> {
+                drawCircle(Neon, u * 1.2f, c, style = st)
+                drawLine(Neon, c, Offset(c.x, c.y - u * 0.8f), 3f, StrokeCap.Round)
+                drawLine(Neon, c, Offset(c.x + u * 0.6f, c.y + u * 0.3f), 3f, StrokeCap.Round)
+            }
+            6 -> {
+                drawRoundRect(Neon, Offset(c.x - u * 1.2f, c.y - u * 0.6f), GSize(u * 2.4f, u * 1.7f), CornerRadius(6f, 6f), style = st)
+                drawRoundRect(Neon, Offset(c.x - u * 0.5f, c.y - u * 1.1f), GSize(u * 1.0f, u * 0.5f), CornerRadius(4f, 4f), style = st)
+            }
+            else -> {
+                drawCircle(Neon, u * 1.1f, c, style = st)
+                drawCircle(Neon, u * 0.4f, c, style = st)
+            }
+        }
+    }
+}
+
+@Composable
+fun HomeRow(kind: Int, title: String, count: String, enabled: Boolean = true, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(enabled = enabled) { onClick() }.padding(vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        HomeIcon(kind)
+        Column(Modifier.weight(1f).padding(start = 16.dp)) {
+            Text(title, color = if (enabled) Color(0xFFCCFFEE) else Dim, fontFamily = Mono, fontSize = 15.sp)
+            if (count.isNotEmpty()) Text(count, color = Dim, fontFamily = Mono, fontSize = 11.sp)
+        }
+        Text("›", color = Dim, fontSize = 22.sp)
+    }
+}
+
 @Composable
 fun App() {
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -146,6 +226,9 @@ fun App() {
     var sort by remember { mutableStateOf(prefs.getInt("sort", 0)) }
     var tick by remember { mutableStateOf(0) }
     var full by remember { mutableStateOf(false) }
+    var screen by remember { mutableStateOf("home") }
+    var kind by remember { mutableStateOf("artist") }
+    var selected by remember { mutableStateOf<String?>(null) }
 
     var controller by remember { mutableStateOf<MediaController?>(null) }
     var playing by remember { mutableStateOf(false) }
@@ -206,78 +289,127 @@ fun App() {
     val shown = songs.filter { it.ext !in hidden && it.sec >= 30 }
     val counts = remember(songs, tick) { songs.associate { it.id to prefs.getInt("p${it.id}", 0) } }
     val sorted = if (sort == 0) shown.sortedBy { it.title.lowercase() } else shown.sortedByDescending { it.mod }
-    val list = when (tab) {
+    val sel = selected
+    val list = if (sel != null) sorted.filter { keyOf(kind, it) == sel } else when (tab) {
         1 -> sorted.filter { it.id.toString() in favs }
         2 -> shown.filter { (counts[it.id] ?: 0) > 0 }.sortedByDescending { counts[it.id] ?: 0 }
         else -> sorted
     }
 
-    BackHandler(enabled = full) { full = false }
+    val goBack: () -> Unit = {
+        when {
+            full -> full = false
+            screen == "songs" && selected != null -> { selected = null; screen = "groups" }
+            else -> { selected = null; screen = "home" }
+        }
+    }
+    BackHandler(enabled = full || screen != "home") { goBack() }
+
     if (full && curTitle.isNotEmpty()) {
         NowPlaying(songs.find { it.id.toString() == curId }, playing, pos, dur, shuffle, repeat, controller, eqPreset,
             { eqPreset = (eqPreset + 1) % EQ_PRESETS.size; prefs.edit().putInt("eq", eqPreset).apply() },
             prefs, { full = false })
     } else {
     Column(Modifier.fillMaxSize().background(Bg).padding(16.dp).statusBarsPadding()) {
-        Text("root@neon-music:~# ls ~/musica", color = Neon, fontFamily = Mono, fontSize = 12.sp)
-        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("TODAS", "♥ ME ENCANTA", "MÁS ESCUCHADAS").forEachIndexed { i, n ->
-                Text(
-                    n, color = if (tab == i) Neon else Dim, fontFamily = Mono, fontSize = 11.sp,
-                    modifier = Modifier.border(1.dp, if (tab == i) Neon else Color(0xFF223344))
-                        .clickable { tab = i; prefs.edit().putInt("tab", i).apply() }.padding(horizontal = 10.dp, vertical = 12.dp)
-                )
-            }
-        }
-        Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("filtro .ext (toca):", color = Dim, fontFamily = Mono, fontSize = 11.sp)
-            Spacer(Modifier.weight(1f))
-            Text(if (sort == 0) "↕ NOMBRE A-Z" else "↕ FECHA MODIF.", color = Neon, fontFamily = Mono, fontSize = 11.sp,
-                modifier = Modifier.border(1.dp, Neon)
-                    .clickable { sort = 1 - sort; prefs.edit().putInt("sort", sort).apply() }
-                    .padding(horizontal = 10.dp, vertical = 12.dp))
-        }
-        Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            exts.take(8).forEach { e ->
-                val on = e !in hidden
-                Text(
-                    ".$e", color = if (on) Neon else Color(0xFF556677), fontFamily = Mono, fontSize = 12.sp,
-                    modifier = Modifier
-                        .border(1.dp, if (on) Neon else Color(0xFF223344))
-                        .clickable {
-                            hidden = if (on) hidden + e else hidden - e
-                            prefs.edit().putStringSet("hidden", hidden).apply()
+        Column(Modifier.weight(1f)) {
+            if (screen == "home") {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                    Text("root@neon-music:~# biblioteca", color = Neon, fontFamily = Mono, fontSize = 12.sp,
+                        modifier = Modifier.padding(vertical = 8.dp))
+                    HomeRow(0, "Todas las canciones", "${shown.size} canciones") { tab = 0; selected = null; screen = "songs" }
+                    HomeRow(1, "Artistas", "${shown.map { keyOf("artist", it) }.distinct().size} artistas") { kind = "artist"; screen = "groups" }
+                    HomeRow(2, "Álbumes", "${shown.map { keyOf("album", it) }.distinct().size} álbumes") { kind = "album"; screen = "groups" }
+                    HomeRow(3, "Carpetas", "${shown.map { keyOf("folder", it) }.distinct().size} carpetas") { kind = "folder"; screen = "groups" }
+                    HomeRow(4, "Favorita", "${shown.count { it.id.toString() in favs }} canciones") { tab = 1; selected = null; screen = "songs" }
+                    HomeRow(5, "Más escuchadas", "${shown.count { (counts[it.id] ?: 0) > 0 }} canciones") { tab = 2; selected = null; screen = "songs" }
+                    HomeRow(6, "Caja de herramientas", "próximamente", false) { }
+                    HomeRow(7, "Ajustes", "próximamente", false) { }
+                }
+            } else if (screen == "groups") {
+                val groups = shown.groupBy { keyOf(kind, it) }.toList().sortedBy { labelOf(kind, it.first).lowercase() }
+                Text("◀ " + when (kind) { "artist" -> "Artistas"; "album" -> "Álbumes"; else -> "Carpetas" },
+                    color = Neon, fontFamily = Mono, fontSize = 13.sp,
+                    modifier = Modifier.clickable { goBack() }.padding(vertical = 10.dp))
+                LazyColumn(Modifier.weight(1f)) {
+                    items(groups) { g ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { selected = g.first; screen = "songs" }.padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(labelOf(kind, g.first), color = Color(0xFFCCFFEE), fontFamily = Mono, fontSize = 14.sp, maxLines = 1)
+                                Text("${g.second.size} canciones", color = Dim, fontFamily = Mono, fontSize = 11.sp)
+                            }
+                            Text("›", color = Dim, fontSize = 22.sp)
                         }
-                        .padding(horizontal = 10.dp, vertical = 8.dp)
-                )
-            }
-        }
-        LazyColumn(Modifier.weight(1f)) {
-            itemsIndexed(list) { idx, s ->
-                Row(
-                    Modifier.fillMaxWidth().clickable {
-                        controller?.let { c ->
-                            c.setMediaItems(list.map { toItem(it) }, idx, 0L)
-                            c.prepare(); c.play()
-                            full = true
-                        }
-                        prefs.edit().putInt("p${s.id}", (counts[s.id] ?: 0) + 1).apply(); tick++
-                    }.padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(s.title, color = if (curId == s.id.toString()) Neon else Color(0xFFCCFFEE),
-                            fontFamily = Mono, fontSize = 14.sp)
-                        Text("${s.artist} · .${s.ext} · ${fmt(s.sec)}", color = Dim, fontFamily = Mono, fontSize = 11.sp)
                     }
-                    val fav = s.id.toString() in favs
-                    Text(
-                        if (fav) "♥" else "♡", color = if (fav) Neon else Dim, fontSize = 22.sp,
-                        modifier = Modifier.defaultMinSize(48.dp, 48.dp).clickable {
-                            favs = if (fav) favs - s.id.toString() else favs + s.id.toString()
-                            prefs.edit().putStringSet("favs", favs).apply()
-                        }.padding(12.dp)
-                    )
+                }
+            } else {
+                Text("◀ " + (sel?.let { labelOf(kind, it) } ?: "biblioteca"), color = Neon, fontFamily = Mono, fontSize = 13.sp,
+                    maxLines = 1, modifier = Modifier.clickable { goBack() }.padding(vertical = 10.dp))
+                if (sel == null) {
+                    Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("TODAS", "♥ ME ENCANTA", "MÁS ESCUCHADAS").forEachIndexed { i, n ->
+                            Text(
+                                n, color = if (tab == i) Neon else Dim, fontFamily = Mono, fontSize = 11.sp,
+                                modifier = Modifier.border(1.dp, if (tab == i) Neon else Color(0xFF223344))
+                                    .clickable { tab = i; prefs.edit().putInt("tab", i).apply() }
+                                    .padding(horizontal = 10.dp, vertical = 12.dp)
+                            )
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("filtro .ext (toca):", color = Dim, fontFamily = Mono, fontSize = 11.sp)
+                    Spacer(Modifier.weight(1f))
+                    Text(if (sort == 0) "↕ NOMBRE A-Z" else "↕ FECHA MODIF.", color = Neon, fontFamily = Mono, fontSize = 11.sp,
+                        modifier = Modifier.border(1.dp, Neon)
+                            .clickable { sort = 1 - sort; prefs.edit().putInt("sort", sort).apply() }
+                            .padding(horizontal = 10.dp, vertical = 12.dp))
+                }
+                Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    exts.take(8).forEach { e ->
+                        val on = e !in hidden
+                        Text(
+                            ".$e", color = if (on) Neon else Color(0xFF556677), fontFamily = Mono, fontSize = 12.sp,
+                            modifier = Modifier
+                                .border(1.dp, if (on) Neon else Color(0xFF223344))
+                                .clickable {
+                                    hidden = if (on) hidden + e else hidden - e
+                                    prefs.edit().putStringSet("hidden", hidden).apply()
+                                }
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+                LazyColumn(Modifier.weight(1f)) {
+                    itemsIndexed(list) { idx, s ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable {
+                                controller?.let { c ->
+                                    c.setMediaItems(list.map { toItem(it) }, idx, 0L)
+                                    c.prepare(); c.play()
+                                    full = true
+                                }
+                                prefs.edit().putInt("p${s.id}", (counts[s.id] ?: 0) + 1).apply(); tick++
+                            }.padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(s.title, color = if (curId == s.id.toString()) Neon else Color(0xFFCCFFEE),
+                                    fontFamily = Mono, fontSize = 14.sp)
+                                Text("${s.artist} · .${s.ext} · ${fmt(s.sec)}", color = Dim, fontFamily = Mono, fontSize = 11.sp)
+                            }
+                            val fav = s.id.toString() in favs
+                            Text(
+                                if (fav) "♥" else "♡", color = if (fav) Neon else Dim, fontSize = 22.sp,
+                                modifier = Modifier.defaultMinSize(48.dp, 48.dp).clickable {
+                                    favs = if (fav) favs - s.id.toString() else favs + s.id.toString()
+                                    prefs.edit().putStringSet("favs", favs).apply()
+                                }.padding(12.dp)
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -299,12 +431,12 @@ fun MiniBar(
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val bmp by produceState<Bitmap?>(null, id) { value = id.toLongOrNull()?.let { loadCover(ctx, it) } }
-    Column(Modifier.fillMaxWidth().background(Color(0xFF0B141C)).border(1.dp, Neon)) {
+    Column(Modifier.fillMaxWidth().background(Color(0xFF0B141C))) {
         Eq(playing, colors, 18.dp, onEq)
         Row(Modifier.fillMaxWidth().clickable { onOpen() }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
             val b = bmp
             if (b != null) Image(b.asImageBitmap(), "portada", Modifier.size(48.dp), contentScale = ContentScale.Crop)
-            else Box(Modifier.size(48.dp).border(1.dp, Neon), contentAlignment = Alignment.Center) {
+            else Box(Modifier.size(48.dp).background(Color(0xFF16222C)), contentAlignment = Alignment.Center) {
                 Text("♪", color = Neon, fontSize = 22.sp)
             }
             Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
