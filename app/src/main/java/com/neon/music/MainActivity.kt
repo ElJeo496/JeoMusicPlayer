@@ -130,7 +130,7 @@ fun App() {
     var hidden by remember { mutableStateOf((prefs.getStringSet("hidden", setOf("opus", "amr")) ?: setOf()).toSet()) }
     var favs by remember { mutableStateOf((prefs.getStringSet("favs", emptySet()) ?: setOf()).toSet()) }
     var eqPreset by remember { mutableStateOf(prefs.getInt("eq", 0)) }
-    var tab by remember { mutableStateOf(0) }
+    var tab by remember { mutableStateOf(prefs.getInt("tab", 0)) }
     var tick by remember { mutableStateOf(0) }
     var full by remember { mutableStateOf(false) }
 
@@ -158,9 +158,12 @@ fun App() {
                 curTitle = p.mediaMetadata.title?.toString() ?: ""
                 shuffle = p.shuffleModeEnabled
                 repeat = p.repeatMode
+                prefs.edit().putBoolean("shuffle", p.shuffleModeEnabled).putInt("repeat", p.repeatMode).apply()
             }
         }
         if (c != null) {
+            c.shuffleModeEnabled = prefs.getBoolean("shuffle", false)
+            c.repeatMode = prefs.getInt("repeat", Player.REPEAT_MODE_OFF)
             c.addListener(l)
             playing = c.isPlaying; curId = c.currentMediaItem?.mediaId ?: ""
             curTitle = c.mediaMetadata.title?.toString() ?: ""
@@ -205,7 +208,7 @@ fun App() {
                 Text(
                     n, color = if (tab == i) Neon else Dim, fontFamily = Mono, fontSize = 11.sp,
                     modifier = Modifier.border(1.dp, if (tab == i) Neon else Color(0xFF223344))
-                        .clickable { tab = i }.padding(horizontal = 10.dp, vertical = 12.dp)
+                        .clickable { tab = i; prefs.edit().putInt("tab", i).apply() }.padding(horizontal = 10.dp, vertical = 12.dp)
                 )
             }
         }
@@ -233,6 +236,7 @@ fun App() {
                         controller?.let { c ->
                             c.setMediaItems(list.map { toItem(it) }, idx, 0L)
                             c.prepare(); c.play()
+                            full = true
                         }
                         prefs.edit().putInt("p${s.id}", (counts[s.id] ?: 0) + 1).apply(); tick++
                     }.padding(vertical = 8.dp),
@@ -270,14 +274,15 @@ fun App() {
                     colors = SliderDefaults.colors(thumbColor = Neon, activeTrackColor = Neon)
                 )
                 Text("${fmt(pos / 1000)} / ${fmt(dur / 1000)}", color = Dim, fontFamily = Mono, fontSize = 11.sp)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    Btn("🔀", shuffle) { controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }
-                    Btn("⏮") { controller?.seekToPreviousMediaItem() }
-                    Btn(if (playing) "⏸" else "▶", true) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    IconBtn(4, shuffle) { controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }
+                    IconBtn(0) { controller?.seekToPreviousMediaItem() }
+                    IconBtn(if (playing) 2 else 1, big = true) {
                         controller?.let { if (it.isPlaying) it.pause() else it.play() }
                     }
-                    Btn("⏭") { controller?.seekToNextMediaItem() }
-                    Btn(if (repeat == Player.REPEAT_MODE_ONE) "🔂" else "🔁", repeat != Player.REPEAT_MODE_OFF) {
+                    IconBtn(3) { controller?.seekToNextMediaItem() }
+                    IconBtn(if (repeat == Player.REPEAT_MODE_ONE) 6 else 5, repeat != Player.REPEAT_MODE_OFF) {
                         controller?.let {
                             it.repeatMode = when (it.repeatMode) {
                                 Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
@@ -286,7 +291,7 @@ fun App() {
                             }
                         }
                     }
-                    Btn("⏹") { controller?.let { it.stop(); it.clearMediaItems() }; curTitle = "" }
+                    IconBtn(7) { controller?.let { it.stop(); it.clearMediaItems() }; curTitle = "" }
                 }
             }
         }
