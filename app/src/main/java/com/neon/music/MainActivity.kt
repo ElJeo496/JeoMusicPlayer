@@ -30,7 +30,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -204,6 +208,12 @@ fun HomeIcon(kind: Int) {
                 drawRoundRect(Neon, Offset(c.x - u * 1.2f, c.y - u * 0.6f), GSize(u * 2.4f, u * 1.7f), CornerRadius(6f, 6f), style = st)
                 drawRoundRect(Neon, Offset(c.x - u * 0.5f, c.y - u * 1.1f), GSize(u * 1.0f, u * 0.5f), CornerRadius(4f, 4f), style = st)
             }
+            8 -> {
+                for (i in 0..2) drawLine(Neon, Offset(c.x - u * 1.2f, c.y - u * 0.8f + i * u * 0.8f),
+                    Offset(c.x + u * 0.3f, c.y - u * 0.8f + i * u * 0.8f), 3f, StrokeCap.Round)
+                drawCircle(Neon, u * 0.4f, Offset(c.x + u * 0.8f, c.y + u * 0.8f), style = st)
+                drawLine(Neon, Offset(c.x + u * 1.2f, c.y + u * 0.8f), Offset(c.x + u * 1.2f, c.y - u * 0.2f), 3f, StrokeCap.Round)
+            }
             else -> {
                 drawCircle(Neon, u * 1.1f, c, style = st)
                 drawCircle(Neon, u * 0.4f, c, style = st)
@@ -227,6 +237,26 @@ fun HomeRow(kind: Int, title: String, count: String, enabled: Boolean = true, on
     }
 }
 
+fun loadPl(prefs: android.content.SharedPreferences): Map<String, List<Long>> {
+    val out = LinkedHashMap<String, List<Long>>()
+    try {
+        val o = org.json.JSONObject(prefs.getString("pl", "{}") ?: "{}")
+        val ks = o.keys()
+        while (ks.hasNext()) {
+            val k = ks.next()
+            val a = o.getJSONArray(k)
+            out[k] = List(a.length()) { i -> a.getLong(i) }
+        }
+    } catch (e: Exception) { }
+    return out
+}
+
+fun savePl(prefs: android.content.SharedPreferences, m: Map<String, List<Long>>) {
+    val o = org.json.JSONObject()
+    for ((k, v) in m) o.put(k, org.json.JSONArray(v))
+    prefs.edit().putString("pl", o.toString()).apply()
+}
+
 @Composable
 fun App() {
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -242,6 +272,11 @@ fun App() {
     var screen by remember { mutableStateOf("home") }
     var kind by remember { mutableStateOf("artist") }
     var selected by remember { mutableStateOf<String?>(null) }
+    var playlists by remember { mutableStateOf<Map<String, List<Long>>>(loadPl(prefs)) }
+    var showNew by remember { mutableStateOf(false) }
+    var newName by remember { mutableStateOf("") }
+    var addTarget by remember { mutableStateOf<Song?>(null) }
+    var delTarget by remember { mutableStateOf<String?>(null) }
     SideEffect {
         ThemeState.accent = PAL_ACCENT[eqPreset].first
         ThemeState.accent2 = PAL_ACCENT[eqPreset].second
@@ -307,7 +342,8 @@ fun App() {
     val counts = remember(songs, tick) { songs.associate { it.id to prefs.getInt("p${it.id}", 0) } }
     val sorted = if (sort == 0) shown.sortedBy { it.title.lowercase() } else shown.sortedByDescending { it.mod }
     val sel = selected
-    val list = if (sel != null) sorted.filter { keyOf(kind, it) == sel } else when (tab) {
+    val list = if (sel != null && kind == "playlist") (playlists[sel] ?: listOf()).mapNotNull { id -> songs.find { it.id == id } }
+    else if (sel != null) sorted.filter { keyOf(kind, it) == sel } else when (tab) {
         1 -> sorted.filter { it.id.toString() in favs }
         2 -> shown.filter { (counts[it.id] ?: 0) > 0 }.sortedByDescending { counts[it.id] ?: 0 }
         else -> sorted
@@ -316,11 +352,82 @@ fun App() {
     val goBack: () -> Unit = {
         when {
             full -> full = false
-            screen == "songs" && selected != null -> { selected = null; screen = "groups" }
+            screen == "songs" && selected != null -> { selected = null; screen = if (kind == "playlist") "playlists" else "groups" }
             else -> { selected = null; screen = "home" }
         }
     }
     BackHandler(enabled = full || screen != "home") { goBack() }
+
+    if (showNew) AlertDialog(
+        onDismissRequest = { showNew = false },
+        containerColor = Color(0xFF0B141C),
+        title = { Text("Nueva lista", color = Neon, fontFamily = Mono, fontSize = 14.sp) },
+        text = {
+            BasicTextField(
+                value = newName, onValueChange = { newName = it }, singleLine = true,
+                textStyle = TextStyle(color = Color(0xFFCCFFEE), fontFamily = Mono, fontSize = 15.sp),
+                cursorBrush = SolidColor(Neon),
+                modifier = Modifier.fillMaxWidth().border(1.dp, Neon).padding(12.dp)
+            )
+        },
+        confirmButton = {
+            Text("CREAR", color = Neon, fontFamily = Mono, fontSize = 13.sp, modifier = Modifier.clickable {
+                val nm = newName.trim()
+                if (nm.isNotEmpty() && nm !in playlists.keys) {
+                    val m = LinkedHashMap(playlists)
+                    m[nm] = addTarget?.let { listOf(it.id) } ?: listOf()
+                    playlists = m; savePl(prefs, m)
+                }
+                newName = ""; addTarget = null; showNew = false
+            }.padding(12.dp))
+        },
+        dismissButton = {
+            Text("CANCELAR", color = Dim, fontFamily = Mono, fontSize = 13.sp,
+                modifier = Modifier.clickable { showNew = false }.padding(12.dp))
+        }
+    )
+    val at = addTarget
+    if (at != null && !showNew) AlertDialog(
+        onDismissRequest = { addTarget = null },
+        containerColor = Color(0xFF0B141C),
+        title = { Text("Agregar a lista", color = Neon, fontFamily = Mono, fontSize = 14.sp) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("+ NUEVA LISTA", color = Neon, fontFamily = Mono, fontSize = 13.sp,
+                    modifier = Modifier.fillMaxWidth().clickable { newName = ""; showNew = true }.padding(vertical = 12.dp))
+                playlists.forEach { (name, ids) ->
+                    Text("$name  (${ids.size})", color = Color(0xFFCCFFEE), fontFamily = Mono, fontSize = 13.sp,
+                        modifier = Modifier.fillMaxWidth().clickable {
+                            val m = LinkedHashMap(playlists)
+                            if (at.id !in ids) m[name] = ids + at.id
+                            playlists = m; savePl(prefs, m); addTarget = null
+                        }.padding(vertical = 12.dp))
+                }
+            }
+        },
+        confirmButton = {
+            Text("CERRAR", color = Dim, fontFamily = Mono, fontSize = 13.sp,
+                modifier = Modifier.clickable { addTarget = null }.padding(12.dp))
+        }
+    )
+    val dt = delTarget
+    if (dt != null) AlertDialog(
+        onDismissRequest = { delTarget = null },
+        containerColor = Color(0xFF0B141C),
+        title = { Text("¿Borrar la lista $dt?", color = Neon, fontFamily = Mono, fontSize = 14.sp) },
+        text = { Text("Las canciones no se borran, solo la lista.", color = Dim, fontFamily = Mono, fontSize = 12.sp) },
+        confirmButton = {
+            Text("BORRAR", color = Neon, fontFamily = Mono, fontSize = 13.sp, modifier = Modifier.clickable {
+                val m = LinkedHashMap(playlists)
+                m.remove(dt)
+                playlists = m; savePl(prefs, m); delTarget = null
+            }.padding(12.dp))
+        },
+        dismissButton = {
+            Text("CANCELAR", color = Dim, fontFamily = Mono, fontSize = 13.sp,
+                modifier = Modifier.clickable { delTarget = null }.padding(12.dp))
+        }
+    )
 
     if (full && curTitle.isNotEmpty()) {
         NowPlaying(songs.find { it.id.toString() == curId }, playing, pos, dur, shuffle, repeat, controller, eqPreset,
@@ -337,6 +444,7 @@ fun App() {
                     HomeRow(1, "Artistas", "${shown.map { keyOf("artist", it) }.distinct().size} artistas") { kind = "artist"; screen = "groups" }
                     HomeRow(2, "Álbumes", "${shown.map { keyOf("album", it) }.distinct().size} álbumes") { kind = "album"; screen = "groups" }
                     HomeRow(3, "Carpetas", "${shown.map { keyOf("folder", it) }.distinct().size} carpetas") { kind = "folder"; screen = "groups" }
+                    HomeRow(8, "Listas de reproducción", "${playlists.size} listas") { screen = "playlists" }
                     HomeRow(4, "Favorita", "${shown.count { it.id.toString() in favs }} canciones") { tab = 1; selected = null; screen = "songs" }
                     HomeRow(5, "Más escuchadas", "${shown.count { (counts[it.id] ?: 0) > 0 }} canciones") { tab = 2; selected = null; screen = "songs" }
                     HomeRow(6, "Caja de herramientas", "próximamente", false) { }
@@ -357,6 +465,31 @@ fun App() {
                                 Text(labelOf(kind, g.first), color = Color(0xFFCCFFEE), fontFamily = Mono, fontSize = 14.sp, maxLines = 1)
                                 Text("${g.second.size} canciones", color = Dim, fontFamily = Mono, fontSize = 11.sp)
                             }
+                            Text("›", color = Dim, fontSize = 22.sp)
+                        }
+                    }
+                }
+            } else if (screen == "playlists") {
+                Text("◀ Listas de reproducción", color = Neon, fontFamily = Mono, fontSize = 13.sp,
+                    modifier = Modifier.clickable { goBack() }.padding(vertical = 10.dp))
+                Text("+ NUEVA LISTA", color = Neon, fontFamily = Mono, fontSize = 12.sp,
+                    modifier = Modifier.border(1.dp, Neon).clickable { addTarget = null; newName = ""; showNew = true }
+                        .padding(horizontal = 12.dp, vertical = 12.dp))
+                if (playlists.isEmpty()) Text("Aún no tienes listas. Crea una, o toca + en cualquier canción.",
+                    color = Dim, fontFamily = Mono, fontSize = 12.sp, modifier = Modifier.padding(top = 16.dp))
+                LazyColumn(Modifier.weight(1f)) {
+                    items(playlists.toList()) { p ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { kind = "playlist"; selected = p.first; screen = "songs" }
+                                .padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(p.first, color = Color(0xFFCCFFEE), fontFamily = Mono, fontSize = 14.sp, maxLines = 1)
+                                Text("${p.second.size} canciones", color = Dim, fontFamily = Mono, fontSize = 11.sp)
+                            }
+                            Text("✕", color = Dim, fontSize = 18.sp,
+                                modifier = Modifier.defaultMinSize(48.dp, 48.dp).clickable { delTarget = p.first }.padding(12.dp))
                             Text("›", color = Dim, fontSize = 22.sp)
                         }
                     }
@@ -424,6 +557,17 @@ fun App() {
                                     favs = if (fav) favs - s.id.toString() else favs + s.id.toString()
                                     prefs.edit().putStringSet("favs", favs).apply()
                                 }.padding(12.dp)
+                            )
+                            if (sel != null && kind == "playlist") Text(
+                                "−", color = Dim, fontSize = 22.sp,
+                                modifier = Modifier.defaultMinSize(48.dp, 48.dp).clickable {
+                                    val m = LinkedHashMap(playlists)
+                                    m[sel] = (m[sel] ?: listOf()).filter { id -> id != s.id }
+                                    playlists = m; savePl(prefs, m)
+                                }.padding(12.dp)
+                            ) else Text(
+                                "+", color = Dim, fontSize = 22.sp,
+                                modifier = Modifier.defaultMinSize(48.dp, 48.dp).clickable { addTarget = s }.padding(12.dp)
                             )
                         }
                     }
