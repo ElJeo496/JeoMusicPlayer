@@ -281,6 +281,7 @@ fun App() {
     var addTarget by remember { mutableStateOf<Song?>(null) }
     var delTarget by remember { mutableStateOf<String?>(null) }
     var plMenu by remember { mutableStateOf(false) }
+    var lyricsBack by remember { mutableStateOf("toolbox") }
     SideEffect {
         ThemeState.accent = PAL_ACCENT[eqPreset].first
         ThemeState.accent2 = PAL_ACCENT[eqPreset].second
@@ -356,6 +357,7 @@ fun App() {
     val goBack: () -> Unit = {
         when {
             full -> full = false
+            screen == "lyrics" -> { if (lyricsBack == "player") { screen = "home"; full = true } else screen = "toolbox" }
             screen == "songs" && selected != null -> { selected = null; screen = if (kind == "playlist") "playlists" else "groups" }
             else -> { selected = null; screen = "home" }
         }
@@ -436,7 +438,7 @@ fun App() {
     if (full && curTitle.isNotEmpty()) {
         NowPlaying(songs.find { it.id.toString() == curId }, playing, pos, dur, shuffle, repeat, controller, eqPreset,
             { eqPreset = (eqPreset + 1) % EQ_PRESETS.size; prefs.edit().putInt("pal", eqPreset).apply() },
-            prefs, { full = false })
+            prefs, { full = false }, { lyricsBack = "player"; full = false; screen = "lyrics" })
     } else {
     Column(Modifier.fillMaxSize().background(Bg).padding(16.dp).statusBarsPadding()) {
         Column(Modifier.weight(1f)) {
@@ -451,7 +453,7 @@ fun App() {
                     HomeRow(8, "Listas de reproducción", "${playlists.size} listas") { screen = "playlists" }
                     HomeRow(4, "Favorita", "${shown.count { it.id.toString() in favs }} canciones") { tab = 1; selected = null; screen = "songs" }
                     HomeRow(5, "Más escuchadas", "${shown.count { (counts[it.id] ?: 0) > 0 }} canciones") { tab = 2; selected = null; screen = "songs" }
-                    HomeRow(6, "Caja de herramientas", "próximamente", false) { }
+                    HomeRow(6, "Caja de herramientas", "letras en línea") { screen = "toolbox" }
                     HomeRow(7, "Ajustes", "próximamente", false) { }
                 }
             } else if (screen == "groups") {
@@ -473,6 +475,10 @@ fun App() {
                         }
                     }
                 }
+            } else if (screen == "toolbox") {
+                ToolboxHome({ goBack() }, { lyricsBack = "toolbox"; screen = "lyrics" })
+            } else if (screen == "lyrics") {
+                LyricsTool(songs, songs.find { it.id.toString() == curId }, { goBack() })
             } else if (screen == "playlists") {
                 Text("◀ Listas de reproducción", color = Neon, fontFamily = Mono, fontSize = 13.sp,
                     modifier = Modifier.clickable { goBack() }.padding(vertical = 10.dp))

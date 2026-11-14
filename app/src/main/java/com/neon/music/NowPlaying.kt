@@ -213,7 +213,7 @@ fun Viz(style: Int, colors: List<Color>, playing: Boolean, speed: Float, bright:
 
 @Composable
 fun LyricsView(lrc: List<Lrc>, plain: String?, pos: Long, bright: Float, blurAmt: Float,
-               colors: List<Color>, hasAll: Boolean, onGrant: () -> Unit) {
+               colors: List<Color>, hasAll: Boolean, onFind: () -> Unit, onGrant: () -> Unit) {
     if (lrc.isNotEmpty()) {
         val cur = lrc.indexOfLast { it.t <= pos }
         Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.Center,
@@ -242,6 +242,8 @@ fun LyricsView(lrc: List<Lrc>, plain: String?, pos: Long, bright: Float, blurAmt
         Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally) {
             Text("sin letra (.lrc) para esta canción", color = Dim, fontFamily = Mono, fontSize = 12.sp)
+            Text("[ buscar letra en línea ]", color = Neon, fontFamily = Mono, fontSize = 12.sp,
+                modifier = Modifier.clickable { onFind() }.padding(12.dp))
             if (!hasAll) Text("[ dar acceso a archivos para leer .lrc ]", color = Neon, fontFamily = Mono, fontSize = 12.sp,
                 modifier = Modifier.clickable { onGrant() }.padding(12.dp))
         }
@@ -312,7 +314,7 @@ fun IconBtn(kind: Int, on: Boolean = false, big: Boolean = false, onClick: () ->
 fun Stage(
     mode: Int, style: Int, colors: List<Color>, playing: Boolean, speed: Float, bright: Float, blurAmt: Float,
     cover: Bitmap?, lrc: List<Lrc>, plain: String?, pos: Long, hasAll: Boolean, song: Song?,
-    onGrant: () -> Unit, modifier: Modifier
+    onFind: () -> Unit, onGrant: () -> Unit, modifier: Modifier
 ) {
     Box(modifier, contentAlignment = Alignment.Center) {
         if (mode == 2 || mode == 3)
@@ -327,14 +329,14 @@ fun Stage(
             else Text("♪", color = Neon, fontSize = 90.sp)
         }
         if (mode == 1) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)))
-        if (mode == 1 || mode == 2) LyricsView(lrc, plain, pos, bright, blurAmt, colors, hasAll) { onGrant() }
+        if (mode == 1 || mode == 2) LyricsView(lrc, plain, pos, bright, blurAmt, colors, hasAll, onFind) { onGrant() }
     }
 }
 
 @Composable
 fun NowPlaying(
     song: Song?, playing: Boolean, pos: Long, dur: Long, shuffle: Boolean, repeat: Int,
-    c: MediaController?, eqPreset: Int, onEq: () -> Unit, prefs: SharedPreferences, onClose: () -> Unit
+    c: MediaController?, eqPreset: Int, onEq: () -> Unit, prefs: SharedPreferences, onClose: () -> Unit, onFindLyrics: () -> Unit
 ) {
     val ctx = LocalContext.current
     val colors = EQ_PRESETS[eqPreset]
@@ -407,7 +409,7 @@ fun NowPlaying(
                         drawCircle(Neon, 12f, ctr + Offset(cos(ang) * r0, sin(ang) * r0))
                         drawCircle(Accent2, 8f, ctr + Offset(-r0, 0f))
                     }
-                    Stage(mode, style, colors, playing, speed, bright, blurAmt, cover, lrc, plain, pos, hasAll, song, grant,
+                    Stage(mode, style, colors, playing, speed, bright, blurAmt, cover, lrc, plain, pos, hasAll, song, onFindLyrics, grant,
                         Modifier.fillMaxSize(0.8f).clip(CircleShape).border(2.dp, Neon, CircleShape))
                 }
                 Viz(style, colors, playing, speed, bright, Modifier.fillMaxWidth().height(60.dp))
@@ -416,7 +418,7 @@ fun NowPlaying(
                     Text("paleta: ${EQ_NAMES[eqPreset]}", color = Dim, fontFamily = Mono, fontSize = 10.sp)
                 }
             } else {
-                Stage(mode, style, colors, playing, speed, bright, blurAmt, cover, lrc, plain, pos, hasAll, song, grant,
+                Stage(mode, style, colors, playing, speed, bright, blurAmt, cover, lrc, plain, pos, hasAll, song, onFindLyrics, grant,
                     Modifier.fillMaxWidth().aspectRatio(1f).border(1.dp, Neon))
                 if (mode == 0 || mode == 1)
                     Viz(style, colors, playing, speed, bright, Modifier.fillMaxWidth().height(70.dp))
