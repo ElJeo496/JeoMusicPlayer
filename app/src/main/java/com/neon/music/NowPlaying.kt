@@ -31,6 +31,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size as GSize
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
@@ -52,6 +53,8 @@ import java.io.File
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.pow
 import kotlin.math.min
 import kotlin.math.sin
 
@@ -149,6 +152,51 @@ fun Viz(style: Int, colors: List<Color>, playing: Boolean, speed: Float, bright:
                     x += 4f
                 }
                 drawPath(p, colorAt(colors, 0.5f), alpha = bright, style = Stroke(width = 3f))
+            }
+            5 -> {
+                val n = 41; val bw = w / n
+                for (i in 0 until n) {
+                    val env = exp(-(((i - n / 2f) / (n / 3.2f)).pow(2)))
+                    val a = amp(i, t) * k * env * h * 0.48f + 2f
+                    val col = colorAt(colors, i.toFloat() / n)
+                    drawRect(col, Offset(i * bw, mid - a), GSize(bw, 2f * a), alpha = bright * 0.25f)
+                    drawRect(col, Offset(i * bw + bw * 0.25f, mid - a), GSize(bw * 0.5f, 2f * a), alpha = bright)
+                }
+            }
+            6 -> {
+                drawRect(brush = Brush.linearGradient(colors), alpha = 0.9f)
+                val n = 71; val bw = w / n
+                for (i in 0 until n) {
+                    val a = amp(i, t) * k * h * 0.42f + 2f
+                    drawRect(Color.White, Offset(i * bw + bw * 0.2f, mid - a), GSize(bw * 0.6f, 2f * a), alpha = bright)
+                }
+            }
+            7 -> for (j in 0..6) {
+                val p = Path(); var x = 0f
+                p.moveTo(0f, mid)
+                while (x <= w) {
+                    val env = sin(x / w * PI.toFloat())
+                    p.lineTo(x, mid + sin(x / w * 2f * PI.toFloat() * (2.2f + j * 0.12f) + t * (1f + j * 0.15f) + j * 0.35f) * h * 0.3f * (0.3f + amp(j, t)) * k * env)
+                    x += 5f
+                }
+                drawPath(p, colorAt(colors, j / 6f), alpha = bright * (1f - j * 0.1f), style = Stroke(width = 2f))
+            }
+            8 -> {
+                for (rep in 0..1) {
+                    val base = if (rep == 0) h * 0.36f else h * 0.64f
+                    val sg = if (rep == 0) 1f else -1f
+                    val ma = if (rep == 0) 1f else 0.28f
+                    for (j in 0..2) {
+                        val p = Path(); var x = 0f
+                        p.moveTo(0f, base)
+                        while (x <= w) {
+                            p.lineTo(x, base + sg * sin(x / w * 2f * PI.toFloat() * (1.6f + j * 0.5f) + t * (0.8f + j * 0.3f) + j * 0.9f) * h * (0.2f - j * 0.04f) * (0.4f + amp(j, t)) * k)
+                            x += 6f
+                        }
+                        drawPath(p, colorAt(colors, j / 2f), alpha = bright * 0.45f * ma, style = Stroke(width = 26f - j * 7f, cap = StrokeCap.Round))
+                    }
+                }
+                drawLine(colorAt(colors, 0.5f), Offset(0f, mid), Offset(w, mid), strokeWidth = 1.5f, alpha = 0.25f)
             }
             else -> for (i in 0 until 40) {
                 val px = ((i * 0.618034f + t * 0.03f * (1 + i % 3)) % 1f) * w
@@ -265,7 +313,7 @@ fun NowPlaying(
     val colors = EQ_PRESETS[eqPreset]
     val hasAll = Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()
     var mode by remember { mutableStateOf(prefs.getInt("mode", 0)) }
-    var style by remember { mutableStateOf(prefs.getInt("vstyle", 0)) }
+    var style by remember { mutableStateOf(prefs.getInt("vstyle", 5)) }
     var speed by remember { mutableStateOf(prefs.getFloat("vspeed", 1f)) }
     var bright by remember { mutableStateOf(prefs.getFloat("vbright", 0.9f)) }
     var blurAmt by remember { mutableStateOf(prefs.getFloat("lblur", 0.5f)) }
@@ -298,6 +346,11 @@ fun NowPlaying(
                 val cv = cover
                 if (mode == 2 || mode == 3)
                     Viz(style, colors, playing, speed, if (mode == 2) bright * 0.35f else bright, Modifier.fillMaxSize())
+                if (mode == 3 && style == 6) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(song?.title ?: "", color = Color.White, fontFamily = Mono, fontSize = 20.sp, maxLines = 1,
+                        style = TextStyle(shadow = Shadow(Color.White, blurRadius = 16f)))
+                    Text(song?.artist ?: "", color = Color.White, fontFamily = Mono, fontSize = 12.sp, maxLines = 1)
+                }
                 if (mode == 0 || mode == 1) {
                     if (cv != null) Image(cv.asImageBitmap(), "portada", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                     else Text("♪", color = Neon, fontSize = 110.sp)
@@ -357,7 +410,7 @@ fun NowPlaying(
             Text("visualizador", color = Dim, fontFamily = Mono, fontSize = 11.sp)
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("BARRAS", "ONDAS", "CÍRCULO", "OSCILOSCOPIO", "PARTÍCULAS").forEachIndexed { i, n ->
+                listOf("BARRAS", "ONDAS", "CÍRCULO", "OSCILOSCOPIO", "PARTÍCULAS", "ESPEJO", "BARRAS BLANCAS", "CINTAS", "CINTAS 3D").forEachIndexed { i, n ->
                     Chip(n, style == i) { style = i; prefs.edit().putInt("vstyle", i).apply() }
                 }
             }
