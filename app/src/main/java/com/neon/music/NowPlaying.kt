@@ -18,6 +18,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Slider
@@ -28,12 +30,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size as GSize
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -305,6 +309,29 @@ fun IconBtn(kind: Int, on: Boolean = false, big: Boolean = false, onClick: () ->
 }
 
 @Composable
+fun Stage(
+    mode: Int, style: Int, colors: List<Color>, playing: Boolean, speed: Float, bright: Float, blurAmt: Float,
+    cover: Bitmap?, lrc: List<Lrc>, plain: String?, pos: Long, hasAll: Boolean, song: Song?,
+    onGrant: () -> Unit, modifier: Modifier
+) {
+    Box(modifier, contentAlignment = Alignment.Center) {
+        if (mode == 2 || mode == 3)
+            Viz(style, colors, playing, speed, if (mode == 2) bright * 0.35f else bright, Modifier.fillMaxSize())
+        if (mode == 3 && style == 6) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(song?.title ?: "", color = Color.White, fontFamily = Mono, fontSize = 20.sp, maxLines = 1,
+                style = TextStyle(shadow = Shadow(Color.White, blurRadius = 16f)))
+            Text(song?.artist ?: "", color = Color.White, fontFamily = Mono, fontSize = 12.sp, maxLines = 1)
+        }
+        if (mode == 0 || mode == 1) {
+            if (cover != null) Image(cover.asImageBitmap(), "portada", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            else Text("♪", color = Neon, fontSize = 90.sp)
+        }
+        if (mode == 1) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)))
+        if (mode == 1 || mode == 2) LyricsView(lrc, plain, pos, bright, blurAmt, colors, hasAll) { onGrant() }
+    }
+}
+
+@Composable
 fun NowPlaying(
     song: Song?, playing: Boolean, pos: Long, dur: Long, shuffle: Boolean, repeat: Int,
     c: MediaController?, eqPreset: Int, onEq: () -> Unit, prefs: SharedPreferences, onClose: () -> Unit
@@ -312,6 +339,7 @@ fun NowPlaying(
     val ctx = LocalContext.current
     val colors = EQ_PRESETS[eqPreset]
     val hasAll = Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()
+    var skin by remember { mutableStateOf(prefs.getInt("skin", 0)) }
     var mode by remember { mutableStateOf(prefs.getInt("mode", 0)) }
     var style by remember { mutableStateOf(prefs.getInt("vstyle", 5)) }
     var speed by remember { mutableStateOf(prefs.getFloat("vspeed", 1f)) }
@@ -330,8 +358,15 @@ fun NowPlaying(
             plain = if (txt != null && parsed.isEmpty()) txt else null
         }
     }
+    val grant: () -> Unit = {
+        ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+            Uri.parse("package:" + ctx.packageName)))
+    }
+    val progress = if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f
+    val bgMod = if (skin == 0) Modifier.background(Brush.verticalGradient(listOf(Color(0xFF0B1F3F), Color(0xFF050A14))))
+                else Modifier.background(Bg)
 
-    Box(Modifier.fillMaxSize().background(Bg)) {
+    Box(Modifier.fillMaxSize().then(bgMod)) {
         Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("◀ volver", color = Neon, fontFamily = Mono, fontSize = 12.sp,
@@ -342,27 +377,43 @@ fun NowPlaying(
                         .padding(horizontal = 10.dp, vertical = 12.dp))
             }
             Spacer(Modifier.height(8.dp))
-            Box(Modifier.fillMaxWidth().aspectRatio(1f).border(1.dp, Neon), contentAlignment = Alignment.Center) {
-                val cv = cover
-                if (mode == 2 || mode == 3)
-                    Viz(style, colors, playing, speed, if (mode == 2) bright * 0.35f else bright, Modifier.fillMaxSize())
-                if (mode == 3 && style == 6) Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(song?.title ?: "", color = Color.White, fontFamily = Mono, fontSize = 20.sp, maxLines = 1,
-                        style = TextStyle(shadow = Shadow(Color.White, blurRadius = 16f)))
-                    Text(song?.artist ?: "", color = Color.White, fontFamily = Mono, fontSize = 12.sp, maxLines = 1)
+            if (skin == 0) {
+                Box(Modifier.fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        val w = size.width
+                        val ctr = Offset(w / 2f, size.height / 2f)
+                        val r0 = w / 2f - 6f
+                        drawCircle(Neon.copy(alpha = 0.35f), r0, ctr, style = Stroke(2f))
+                        drawCircle(Accent2.copy(alpha = 0.6f), r0 * 0.92f, ctr,
+                            style = Stroke(3f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 14f))))
+                        for (i in 0 until 60) {
+                            val a = i * 6f * PI.toFloat() / 180f
+                            val r1 = r0 * 0.985f
+                            val r2 = r0 * (if (i % 5 == 0) 0.945f else 0.965f)
+                            drawLine(Neon.copy(alpha = 0.3f), ctr + Offset(cos(a) * r1, sin(a) * r1),
+                                ctr + Offset(cos(a) * r2, sin(a) * r2), 2f)
+                        }
+                        drawArc(color = Neon, startAngle = -90f, sweepAngle = 360f * progress, useCenter = false,
+                            topLeft = Offset(6f, 6f), size = GSize(w - 12f, size.height - 12f),
+                            style = Stroke(8f, cap = StrokeCap.Round))
+                        val ang = (-90f + 360f * progress) * PI.toFloat() / 180f
+                        drawCircle(Neon, 12f, ctr + Offset(cos(ang) * r0, sin(ang) * r0))
+                        drawCircle(Accent2, 8f, ctr + Offset(-r0, 0f))
+                    }
+                    Stage(mode, style, colors, playing, speed, bright, blurAmt, cover, lrc, plain, pos, hasAll, song, grant,
+                        Modifier.fillMaxSize(0.66f).clip(CircleShape).border(2.dp, Neon, CircleShape))
                 }
-                if (mode == 0 || mode == 1) {
-                    if (cv != null) Image(cv.asImageBitmap(), "portada", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    else Text("♪", color = Neon, fontSize = 110.sp)
+                Viz(style, colors, playing, speed, bright, Modifier.fillMaxWidth().height(60.dp))
+                Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("${(song?.ext ?: "").uppercase()} · ${fmt(dur / 1000)}", color = Dim, fontFamily = Mono, fontSize = 10.sp)
+                    Text("paleta: ${EQ_NAMES[eqPreset]}", color = Dim, fontFamily = Mono, fontSize = 10.sp)
                 }
-                if (mode == 1) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)))
-                if (mode == 1 || mode == 2) LyricsView(lrc, plain, pos, bright, blurAmt, colors, hasAll) {
-                    ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                        Uri.parse("package:" + ctx.packageName)))
-                }
+            } else {
+                Stage(mode, style, colors, playing, speed, bright, blurAmt, cover, lrc, plain, pos, hasAll, song, grant,
+                    Modifier.fillMaxWidth().aspectRatio(1f).border(1.dp, Neon))
+                if (mode == 0 || mode == 1)
+                    Viz(style, colors, playing, speed, bright, Modifier.fillMaxWidth().height(70.dp))
             }
-            if (mode == 0 || mode == 1)
-                Viz(style, colors, playing, speed, bright, Modifier.fillMaxWidth().height(70.dp))
             Spacer(Modifier.height(8.dp))
             Text(song?.title ?: "", color = Color(0xFFCCFFEE), fontFamily = Mono, fontSize = 18.sp, maxLines = 1)
             Text(song?.artist ?: "", color = Dim, fontFamily = Mono, fontSize = 12.sp, maxLines = 1)
@@ -390,6 +441,14 @@ fun NowPlaying(
                 }
                 IconBtn(7) { c?.let { it.stop(); it.clearMediaItems() }; onClose() }
             }
+            if (skin == 0) Text(
+                "⚙ vista · visualizador · colores · velocidad · brillo " + (if (menu) "▾" else "▴"),
+                color = Dim, fontFamily = Mono, fontSize = 11.sp,
+                modifier = Modifier.padding(top = 14.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                    .background(Color(0x66142846))
+                    .border(1.dp, Neon.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                    .clickable { menu = !menu }.padding(14.dp)
+            )
             Spacer(Modifier.height(if (menu) 360.dp else 16.dp))
         }
         if (menu) Box(
@@ -400,6 +459,13 @@ fun NowPlaying(
                 .background(Color(0xF00B141C)).border(1.dp, Neon)
                 .verticalScroll(rememberScrollState()).padding(16.dp)
         ) {
+            Text("skin", color = Dim, fontFamily = Mono, fontSize = 11.sp)
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("HUD", "CLÁSICO").forEachIndexed { i, n ->
+                    Chip(n, skin == i) { skin = i; prefs.edit().putInt("skin", i).apply() }
+                }
+            }
             Text("vista", color = Dim, fontFamily = Mono, fontSize = 11.sp)
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
