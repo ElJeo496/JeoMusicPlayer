@@ -90,7 +90,10 @@ fun readLyrics(path: String): String? {
 }
 
 suspend fun loadCover(ctx: Context, id: Long): Bitmap? = withContext(Dispatchers.IO) {
-    try {
+    val mine = File(File(ctx.filesDir, "covers"), "$id.jpg")
+    val custom = if (mine.exists()) android.graphics.BitmapFactory.decodeFile(mine.path) else null
+    if (custom != null) custom
+    else try {
         if (Build.VERSION.SDK_INT >= 29)
             ctx.contentResolver.loadThumbnail(ContentUris.withAppendedId(AUDIO_URI, id), Size(600, 600), null)
         else null
@@ -351,7 +354,7 @@ fun NowPlaying(
     var cover by remember(song?.id) { mutableStateOf<Bitmap?>(null) }
     var lrc by remember(song?.id) { mutableStateOf(listOf<Lrc>()) }
     var plain by remember(song?.id) { mutableStateOf<String?>(null) }
-    LaunchedEffect(song?.id, hasAll) {
+    LaunchedEffect(song?.id, hasAll, CoverState.ver) {
         if (song != null) {
             cover = loadCover(ctx, song.id)
             val txt = withContext(Dispatchers.IO) { readLyrics(song.path) }

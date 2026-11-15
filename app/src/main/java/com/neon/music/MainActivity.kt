@@ -358,6 +358,7 @@ fun App() {
         when {
             full -> full = false
             screen == "lyrics" -> { if (lyricsBack == "player") { screen = "home"; full = true } else screen = "toolbox" }
+            screen == "covers" -> screen = "toolbox"
             screen == "songs" && selected != null -> { selected = null; screen = if (kind == "playlist") "playlists" else "groups" }
             else -> { selected = null; screen = "home" }
         }
@@ -453,7 +454,7 @@ fun App() {
                     HomeRow(8, "Listas de reproducción", "${playlists.size} listas") { screen = "playlists" }
                     HomeRow(4, "Favorita", "${shown.count { it.id.toString() in favs }} canciones") { tab = 1; selected = null; screen = "songs" }
                     HomeRow(5, "Más escuchadas", "${shown.count { (counts[it.id] ?: 0) > 0 }} canciones") { tab = 2; selected = null; screen = "songs" }
-                    HomeRow(6, "Caja de herramientas", "letras en línea") { screen = "toolbox" }
+                    HomeRow(6, "Caja de herramientas", "letras y portadas") { screen = "toolbox" }
                     HomeRow(7, "Ajustes", "próximamente", false) { }
                 }
             } else if (screen == "groups") {
@@ -476,9 +477,11 @@ fun App() {
                     }
                 }
             } else if (screen == "toolbox") {
-                ToolboxHome({ goBack() }, { lyricsBack = "toolbox"; screen = "lyrics" })
+                ToolboxHome({ goBack() }, { lyricsBack = "toolbox"; screen = "lyrics" }, { screen = "covers" })
             } else if (screen == "lyrics") {
                 LyricsTool(songs, songs.find { it.id.toString() == curId }, { goBack() })
+            } else if (screen == "covers") {
+                CoverTool(songs, songs.find { it.id.toString() == curId }, { goBack() })
             } else if (screen == "playlists") {
                 Text("◀ Listas de reproducción", color = Neon, fontFamily = Mono, fontSize = 13.sp,
                     modifier = Modifier.clickable { goBack() }.padding(vertical = 10.dp))
@@ -623,7 +626,7 @@ fun MiniBar(
     onEq: () -> Unit, onPlay: () -> Unit, onNext: () -> Unit, onOpen: () -> Unit
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    val bmp by produceState<Bitmap?>(null, id) { value = id.toLongOrNull()?.let { loadCover(ctx, it) } }
+    val bmp by produceState<Bitmap?>(null, id, CoverState.ver) { value = id.toLongOrNull()?.let { loadCover(ctx, it) } }
     Column(Modifier.fillMaxWidth().background(Color(0xFF0B141C))) {
         Eq(playing, colors, 18.dp, onEq)
         Row(Modifier.fillMaxWidth().clickable { onOpen() }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -1,10 +1,15 @@
 package com.neon.music
 
+import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.Settings
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -13,9 +18,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -74,12 +82,12 @@ fun NeonField(value: String, onChange: (String) -> Unit, hint: String, modifier:
 }
 
 @Composable
-fun ToolboxHome(onBack: () -> Unit, onLyrics: () -> Unit) {
+fun ToolboxHome(onBack: () -> Unit, onLyrics: () -> Unit, onCovers: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         Text("◀ Caja de herramientas", color = Neon, fontFamily = Mono, fontSize = 13.sp,
             modifier = Modifier.clickable { onBack() }.padding(vertical = 10.dp))
         HomeRow(0, "Buscar letras en línea", "guarda un .lrc junto a la canción") { onLyrics() }
-        HomeRow(2, "Buscar portadas", "próximamente", false) { }
+        HomeRow(2, "Buscar portadas", "iTunes y Deezer, se guardan en la app") { onCovers() }
         HomeRow(1, "Editar datos de la canción", "próximamente", false) { }
     }
 }
@@ -179,6 +187,192 @@ fun LyricsTool(songs: List<Song>, current: Song?, onBack: () -> Unit) {
                         Text(h.album + " · " + fmt(h.dur.toLong()) + " · " + (if (h.synced != null) "SINCRONIZADA" else "SOLO TEXTO") +
                             (if (match) " · DURACIÓN COINCIDE" else ""),
                             color = if (match) Neon else Dim, fontFamily = Mono, fontSize = 10.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+object CoverState {
+    var ver by mutableStateOf(0)
+}
+
+data class CoverHit(val title: String, val artist: String, val album: String, val thumb: String, val full: String, val source: String)
+
+fun coverFile(ctx: Context, id: Long): File {
+    val dir = File(ctx.filesDir, "covers")
+    dir.mkdirs()
+    return File(dir, "$id.jpg")
+}
+
+fun httpGet(u: String): String {
+    val c = URL(u).openConnection() as HttpURLConnection
+    try {
+        c.connectTimeout = 10000
+        c.readTimeout = 15000
+        c.setRequestProperty("User-Agent", "JeoMusicPlayer/0.3 (uso personal)")
+        if (c.responseCode != 200) throw RuntimeException("HTTP " + c.responseCode)
+        return c.inputStream.bufferedReader().use { it.readText() }
+    } finally {
+        c.disconnect()
+    }
+}
+
+fun httpBytes(u: String): ByteArray {
+    val c = URL(u).openConnection() as HttpURLConnection
+    try {
+        c.connectTimeout = 10000
+        c.readTimeout = 20000
+        c.setRequestProperty("User-Agent", "JeoMusicPlayer/0.3 (uso personal)")
+        if (c.responseCode != 200) throw RuntimeException("HTTP " + c.responseCode)
+        return c.inputStream.use { it.readBytes() }
+    } finally {
+        c.disconnect()
+    }
+}
+
+suspend fun searchCovers(term: String): List<CoverHit> = withContext(Dispatchers.IO) {
+    val out = ArrayList<CoverHit>()
+    val enc = URLEncoder.encode(term, "UTF-8")
+    try {
+        val a = JSONObject(httpGet("https://itunes.apple.com/search?term=$enc&entity=song&limit=15")).getJSONArray("results")
+        for (i in 0 until a.length()) {
+            val o = a.getJSONObject(i)
+            val u = o.str("artworkUrl100") ?: continue
+            out.add(CoverHit(o.str("trackName") ?: "", o.str("artistName") ?: "", o.str("collectionName") ?: "",
+                u, u.replace("100x100bb", "1000x1000bb"), "iTunes"))
+        }
+    } catch (e: Exception) { }
+    try {
+        val a = JSONObject(httpGet("https://api.deezer.com/search?q=$enc&limit=15")).getJSONArray("data")
+        for (i in 0 until a.length()) {
+            val o = a.getJSONObject(i)
+            val al = o.getJSONObject("album")
+            val full = al.str("cover_xl") ?: al.str("cover_big") ?: continue
+            out.add(CoverHit(o.str("title") ?: "", o.getJSONObject("artist").str("name") ?: "",
+                al.str("title") ?: "", al.str("cover_medium") ?: full, full, "Deezer"))
+        }
+    } catch (e: Exception) { }
+    out.distinctBy { it.full }
+}
+
+@Composable
+fun RemoteImage(url: String, modifier: Modifier) {
+    val bmp by produceState<Bitmap?>(null, url) {
+        value = withContext(Dispatchers.IO) {
+            try {
+                val b = httpBytes(url)
+                BitmapFactory.decodeByteArray(b, 0, b.size)
+            } catch (e: Exception) { null }
+        }
+    }
+    val b = bmp
+    if (b != null) Image(b.asImageBitmap(), null, modifier, contentScale = ContentScale.Crop)
+    else Box(modifier.background(Color(0xFF16222C)))
+}
+
+@Composable
+fun CoverTool(songs: List<Song>, current: Song?, onBack: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var target by remember { mutableStateOf(current) }
+    var title by remember { mutableStateOf("") }
+    var artist by remember { mutableStateOf("") }
+    var hits by remember { mutableStateOf(listOf<CoverHit>()) }
+    var status by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var picker by remember { mutableStateOf(false) }
+    var filter by remember { mutableStateOf("") }
+
+    val search: () -> Unit = {
+        if (title.isNotBlank() && !busy) {
+            busy = true
+            status = "buscando…"
+            scope.launch {
+                try {
+                    val r = searchCovers((artist.trim() + " " + title.trim()).trim())
+                    hits = r
+                    status = if (r.isEmpty()) "sin resultados; prueba con otro título o artista"
+                             else "${r.size} portadas: toca una para usarla"
+                } catch (e: Exception) {
+                    status = "no se pudo buscar (¿hay internet?): " + (e.message ?: "")
+                }
+                busy = false
+            }
+        }
+    }
+    LaunchedEffect(target?.id) {
+        val t = target
+        if (t != null) {
+            title = t.title
+            artist = if (t.artist.isBlank() || t.artist == "<unknown>") "" else t.artist
+            hits = listOf()
+            search()
+        }
+    }
+
+    fun save(h: CoverHit) {
+        val t = target
+        if (t == null) { status = "elige una canción primero"; return }
+        scope.launch {
+            status = "descargando…"
+            try {
+                val bytes = withContext(Dispatchers.IO) { httpBytes(h.full) }
+                withContext(Dispatchers.IO) { coverFile(ctx, t.id).writeBytes(bytes) }
+                CoverState.ver++
+                status = "✓ portada guardada para " + t.title
+            } catch (e: Exception) {
+                status = "no se pudo guardar: " + (e.message ?: "")
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Text("◀ Buscar portadas", color = Neon, fontFamily = Mono, fontSize = 13.sp,
+            modifier = Modifier.clickable { if (picker) picker = false else onBack() }.padding(vertical = 10.dp))
+        if (picker) {
+            NeonField(filter, { filter = it }, "filtrar canciones", Modifier.fillMaxWidth())
+            val fl = songs.filter { filter.isBlank() || it.title.contains(filter, true) || it.artist.contains(filter, true) }
+            LazyColumn(Modifier.weight(1f)) {
+                items(fl) { s ->
+                    Column(Modifier.fillMaxWidth().clickable { target = s; picker = false }.padding(vertical = 10.dp)) {
+                        Text(s.title, color = Color(0xFFCCFFEE), fontFamily = Mono, fontSize = 14.sp, maxLines = 1)
+                        Text(s.artist, color = Dim, fontFamily = Mono, fontSize = 11.sp, maxLines = 1)
+                    }
+                }
+            }
+        } else {
+            Text("canción: " + (target?.title ?: "ninguna"), color = Color(0xFFCCFFEE), fontFamily = Mono, fontSize = 13.sp, maxLines = 1)
+            Row {
+                Text("ELEGIR OTRA CANCIÓN", color = Neon, fontFamily = Mono, fontSize = 12.sp,
+                    modifier = Modifier.clickable { picker = true; filter = "" }.padding(vertical = 12.dp, horizontal = 4.dp))
+                Spacer(Modifier.width(16.dp))
+                Text("USAR LA PORTADA ORIGINAL", color = Dim, fontFamily = Mono, fontSize = 12.sp,
+                    modifier = Modifier.clickable {
+                        val t = target
+                        if (t != null) {
+                            coverFile(ctx, t.id).delete()
+                            CoverState.ver++
+                            status = "portada original restaurada"
+                        }
+                    }.padding(vertical = 12.dp, horizontal = 4.dp))
+            }
+            NeonField(title, { title = it }, "título", Modifier.fillMaxWidth())
+            Spacer(Modifier.height(8.dp))
+            NeonField(artist, { artist = it }, "artista (opcional)", Modifier.fillMaxWidth())
+            Text(if (busy) "BUSCANDO…" else "BUSCAR", color = Neon, fontFamily = Mono, fontSize = 13.sp,
+                modifier = Modifier.clickable { search() }.padding(vertical = 14.dp))
+            Text(status, color = Dim, fontFamily = Mono, fontSize = 11.sp)
+            LazyColumn(Modifier.weight(1f)) {
+                items(hits) { h ->
+                    Row(Modifier.fillMaxWidth().clickable { save(h) }.padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        RemoteImage(h.thumb, Modifier.size(72.dp))
+                        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                            Text(h.album.ifBlank { h.title }, color = Color(0xFFCCFFEE), fontFamily = Mono, fontSize = 13.sp, maxLines = 1)
+                            Text(h.artist + " · " + h.source, color = Dim, fontFamily = Mono, fontSize = 10.sp, maxLines = 1)
+                        }
                     }
                 }
             }
