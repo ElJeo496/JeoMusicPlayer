@@ -119,13 +119,24 @@ fun loadSongs(ctx: Context): List<Song> {
 fun toItem(s: Song) = MediaItem.Builder()
     .setMediaId(s.id.toString())
     .setUri(ContentUris.withAppendedId(AUDIO_URI, s.id))
-    .setMediaMetadata(MediaMetadata.Builder().setTitle(s.title).setArtist(s.artist).build())
+    .setMediaMetadata(
+        MediaMetadata.Builder().setTitle(s.title).setArtist(s.artist).setAlbumTitle(s.album)
+            .setExtras(android.os.Bundle().apply { putString("path", s.path) }).build()
+    )
     .build()
 
 class MainActivity : ComponentActivity() {
+    private var pending by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { App() }
+        pending = intent?.getStringExtra("jeo_action")
+        setContent { App(pending) { pending = null } }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        pending = intent.getStringExtra("jeo_action")
     }
 }
 
@@ -261,7 +272,7 @@ fun savePl(prefs: android.content.SharedPreferences, m: Map<String, List<Long>>)
 }
 
 @Composable
-fun App() {
+fun App(startAction: String? = null, onHandled: () -> Unit = {}) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { ctx.getSharedPreferences("jeo", Context.MODE_PRIVATE) }
     var rawSongs by remember { mutableStateOf(listOf<Song>()) }
@@ -367,6 +378,20 @@ fun App() {
         }
     }
     BackHandler(enabled = full || screen != "home") { goBack() }
+
+    LaunchedEffect(startAction, songs.size, curId) {
+        if (startAction == "addToList") {
+            val s = songs.find { it.id.toString() == curId }
+            if (s != null) { addTarget = s; onHandled() }
+        }
+    }
+    DisposableEffect(Unit) {
+        val l = android.content.SharedPreferences.OnSharedPreferenceChangeListener { sp, k ->
+            if (k == "favs") favs = (sp.getStringSet("favs", emptySet()) ?: setOf()).toSet()
+        }
+        prefs.registerOnSharedPreferenceChangeListener(l)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(l) }
+    }
 
     if (showNew) AlertDialog(
         onDismissRequest = { showNew = false },

@@ -10,13 +10,20 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val main = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var tick: Job? = null
+    private var curId: String? = null
+    private var cover: Bitmap? = null
+    private var lrc: List<Lrc> = emptyList()
 
     override fun onCreate() {
         super.onCreate()
@@ -28,22 +35,54 @@ class PlaybackService : MediaSessionService() {
             .build()
         player.addListener(object : Player.Listener {
             override fun onEvents(p: Player, events: Player.Events) {
-                pushWidget(p)
+                onPlayerEvents(p)
             }
         })
         session = MediaSession.Builder(this, player).build()
     }
 
-    private fun pushWidget(p: Player) {
+    private fun state(p: Player): WState {
+        val md = p.currentMediaItem?.mediaMetadata
+        val title = md?.title?.toString() ?: ""
+        val artist = md?.artist?.toString() ?: ""
+        val album = md?.albumTitle?.toString() ?: ""
+        val line = if (album.isBlank() || album == "<unknown>") artist else "$artist · $album"
+        val pos = p.currentPosition
+        val i = lrc.indexOfLast { it.t <= pos }
+        val lyric = if (i >= 0) lrc[i].text else ""
+        val id = curId
+        val favs = getSharedPreferences("jeo", MODE_PRIVATE).getStringSet("favs", emptySet()) ?: emptySet()
+        val fav = id != null && favs.contains(id)
+        return WState(title, line, lyric, pos, maxOf(p.duration, 0L), p.isPlaying, p.shuffleModeEnabled, fav, cover)
+    }
+
+    private fun onPlayerEvents(p: Player) {
         val item = p.currentMediaItem
-        val id = item?.mediaId?.toLongOrNull()
-        val title = item?.mediaMetadata?.title?.toString() ?: ""
-        val artist = item?.mediaMetadata?.artist?.toString() ?: ""
-        val playing = p.isPlaying
-        scope.launch {
-            val raw = if (id != null) loadCover(applicationContext, id) else null
-            val cover = raw?.let { Bitmap.createScaledBitmap(it, 160, 160, true) }
-            PlayerWidget.render(applicationContext, title, artist, playing, cover)
+        val id = item?.mediaId
+        if (id != curId) {
+            curId = id
+            cover = null
+            lrc = emptyList()
+            val num = id?.toLongOrNull()
+            val path = item?.mediaMetadata?.extras?.getString("path") ?: ""
+            if (num != null) main.launch {
+                val c = loadCover(applicationContext, num)?.let { Bitmap.createScaledBitmap(it, 200, 200, true) }
+                val txt = withContext(Dispatchers.IO) { readLyrics(path) }
+                if (curId == id) {
+                    cover = c
+                    lrc = if (txt != null) parseLrc(txt) else emptyList()
+                    withContext(Dispatchers.IO) { PlayerWidget.saveCover(applicationContext, c) }
+                    PlayerWidget.render(applicationContext, state(p))
+                }
+            }
+        }
+        PlayerWidget.render(applicationContext, state(p))
+        tick?.cancel()
+        if (p.isPlaying) tick = main.launch {
+            while (true) {
+                delay(1000)
+                if (PlayerWidget.count(applicationContext) > 0) PlayerWidget.partial(applicationContext, state(p))
+            }
         }
     }
 
@@ -53,6 +92,17 @@ class PlaybackService : MediaSessionService() {
             "jeo.PLAYPAUSE" -> if (p != null) { if (p.isPlaying) p.pause() else p.play() }
             "jeo.NEXT" -> p?.seekToNextMediaItem()
             "jeo.PREV" -> p?.seekToPreviousMediaItem()
+            "jeo.SHUFFLE" -> if (p != null) p.shuffleModeEnabled = !p.shuffleModeEnabled
+            "jeo.FAV" -> {
+                val id = curId
+                if (id != null) {
+                    val sp = getSharedPreferences("jeo", MODE_PRIVATE)
+                    val s = (sp.getStringSet("favs", emptySet()) ?: emptySet()).toMutableSet()
+                    if (!s.add(id)) s.remove(id)
+                    sp.edit().putStringSet("favs", s).apply()
+                    if (p != null) PlayerWidget.render(applicationContext, state(p))
+                }
+            }
         }
         return super.onStartCommand(intent, flags, startId)
     }
@@ -65,7 +115,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
-        scope.cancel()
+        main.cancel()
         session?.run { player.release(); release() }
         session = null
         super.onDestroy()
