@@ -92,7 +92,7 @@ val EQ_PRESETS = listOf(
 )
 val EQ_NAMES = listOf("fuego-hielo", "acero", "carbono-verde", "carro", "arcoíris")
 
-data class Song(val id: Long, val title: String, val artist: String, val ext: String, val sec: Long, val path: String = "", val mod: Long = 0, val album: String = "")
+data class Song(val id: Long, val title: String, val artist: String, val ext: String, val sec: Long, val path: String = "", val mod: Long = 0, val album: String = "", val year: Int = 0)
 
 fun fmt(sec: Long) = "%d:%02d".format(sec / 60, sec % 60)
 
@@ -101,14 +101,14 @@ fun loadSongs(ctx: Context): List<Song> {
     val cols = arrayOf(
         MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST,
         MediaStore.Audio.Media.DISPLAY_NAME, MediaStore.Audio.Media.DURATION, MediaStore.Audio.Media.DATA,
-        MediaStore.Audio.Media.DATE_MODIFIED, MediaStore.Audio.Media.ALBUM
+        MediaStore.Audio.Media.DATE_MODIFIED, MediaStore.Audio.Media.ALBUM, MediaStore.Audio.Media.YEAR
     )
     ctx.contentResolver.query(AUDIO_URI, cols, null, null, MediaStore.Audio.Media.TITLE)?.use { c ->
         while (c.moveToNext()) {
             out.add(
                 Song(
                     c.getLong(0), c.getString(1) ?: "?", c.getString(2) ?: "",
-                    (c.getString(3) ?: "").substringAfterLast('.', "").lowercase(), c.getLong(4) / 1000, c.getString(5) ?: "", c.getLong(6), c.getString(7) ?: ""
+                    (c.getString(3) ?: "").substringAfterLast('.', "").lowercase(), c.getLong(4) / 1000, c.getString(5) ?: "", c.getLong(6), c.getString(7) ?: "", c.getInt(8)
                 )
             )
         }
@@ -264,7 +264,9 @@ fun savePl(prefs: android.content.SharedPreferences, m: Map<String, List<Long>>)
 fun App() {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { ctx.getSharedPreferences("jeo", Context.MODE_PRIVATE) }
-    var songs by remember { mutableStateOf(listOf<Song>()) }
+    var rawSongs by remember { mutableStateOf(listOf<Song>()) }
+    var meta by remember { mutableStateOf<Map<Long, Map<String, String>>>(loadMeta(prefs)) }
+    val songs = remember(rawSongs, meta) { rawSongs.map { applyMeta(it, meta[it.id]) } }
     var hidden by remember { mutableStateOf((prefs.getStringSet("hidden", setOf("opus", "amr")) ?: setOf()).toSet()) }
     var favs by remember { mutableStateOf((prefs.getStringSet("favs", emptySet()) ?: setOf()).toSet()) }
     var eqPreset by remember { mutableStateOf(prefs.getInt("pal", 0)) }
@@ -338,7 +340,7 @@ fun App() {
                else Manifest.permission.READ_EXTERNAL_STORAGE
     val perms = if (Build.VERSION.SDK_INT >= 33) arrayOf(perm, Manifest.permission.POST_NOTIFICATIONS) else arrayOf(perm)
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
-        if (r[perm] == true) songs = loadSongs(ctx)
+        if (r[perm] == true) rawSongs = loadSongs(ctx)
     }
     LaunchedEffect(Unit) { launcher.launch(perms) }
 
@@ -359,6 +361,7 @@ fun App() {
             full -> full = false
             screen == "lyrics" -> { if (lyricsBack == "player") { screen = "home"; full = true } else screen = "toolbox" }
             screen == "covers" -> screen = "toolbox"
+            screen == "meta" -> screen = "toolbox"
             screen == "songs" && selected != null -> { selected = null; screen = if (kind == "playlist") "playlists" else "groups" }
             else -> { selected = null; screen = "home" }
         }
@@ -454,7 +457,7 @@ fun App() {
                     HomeRow(8, "Listas de reproducción", "${playlists.size} listas") { screen = "playlists" }
                     HomeRow(4, "Favorita", "${shown.count { it.id.toString() in favs }} canciones") { tab = 1; selected = null; screen = "songs" }
                     HomeRow(5, "Más escuchadas", "${shown.count { (counts[it.id] ?: 0) > 0 }} canciones") { tab = 2; selected = null; screen = "songs" }
-                    HomeRow(6, "Caja de herramientas", "letras y portadas") { screen = "toolbox" }
+                    HomeRow(6, "Caja de herramientas", "letras, portadas y datos") { screen = "toolbox" }
                     HomeRow(7, "Ajustes", "próximamente", false) { }
                 }
             } else if (screen == "groups") {
@@ -477,9 +480,17 @@ fun App() {
                     }
                 }
             } else if (screen == "toolbox") {
-                ToolboxHome({ goBack() }, { lyricsBack = "toolbox"; screen = "lyrics" }, { screen = "covers" })
+                ToolboxHome({ goBack() }, { lyricsBack = "toolbox"; screen = "lyrics" }, { screen = "covers" }, { screen = "meta" })
             } else if (screen == "lyrics") {
                 LyricsTool(songs, songs.find { it.id.toString() == curId }, { goBack() })
+            } else if (screen == "meta") {
+                MetaTool(songs, songs.find { it.id.toString() == curId }, meta.keys,
+                    { id, mm ->
+                        val nm = LinkedHashMap(meta)
+                        if (mm == null) nm.remove(id) else nm[id] = mm
+                        meta = nm
+                        saveMeta(prefs, nm)
+                    }, { goBack() })
             } else if (screen == "covers") {
                 CoverTool(songs, songs.find { it.id.toString() == curId }, { goBack() })
             } else if (screen == "playlists") {
@@ -610,7 +621,8 @@ fun App() {
             }
         }
         if (curTitle.isNotEmpty()) {
-            MiniBar(curTitle, curArtist, curId, playing, pos, dur, EQ_PRESETS[eqPreset],
+            MiniBar(songs.find { it.id.toString() == curId }?.title ?: curTitle,
+                songs.find { it.id.toString() == curId }?.artist ?: curArtist, curId, playing, pos, dur, EQ_PRESETS[eqPreset],
                 onEq = { eqPreset = (eqPreset + 1) % EQ_PRESETS.size; prefs.edit().putInt("pal", eqPreset).apply() },
                 onPlay = { controller?.let { if (it.isPlaying) it.pause() else it.play() } },
                 onNext = { controller?.seekToNextMediaItem() },

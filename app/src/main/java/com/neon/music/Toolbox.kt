@@ -13,6 +13,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.BasicTextField
@@ -82,13 +84,13 @@ fun NeonField(value: String, onChange: (String) -> Unit, hint: String, modifier:
 }
 
 @Composable
-fun ToolboxHome(onBack: () -> Unit, onLyrics: () -> Unit, onCovers: () -> Unit) {
+fun ToolboxHome(onBack: () -> Unit, onLyrics: () -> Unit, onCovers: () -> Unit, onMeta: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         Text("◀ Caja de herramientas", color = Neon, fontFamily = Mono, fontSize = 13.sp,
             modifier = Modifier.clickable { onBack() }.padding(vertical = 10.dp))
         HomeRow(0, "Buscar letras en línea", "guarda un .lrc junto a la canción") { onLyrics() }
         HomeRow(2, "Buscar portadas", "iTunes y Deezer, se guardan en la app") { onCovers() }
-        HomeRow(1, "Editar datos de la canción", "próximamente", false) { }
+        HomeRow(1, "Editar datos de la canción", "título, artista, álbum, año") { onMeta() }
     }
 }
 
@@ -375,6 +377,118 @@ fun CoverTool(songs: List<Song>, current: Song?, onBack: () -> Unit) {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+fun loadMeta(prefs: android.content.SharedPreferences): Map<Long, Map<String, String>> {
+    val out = LinkedHashMap<Long, Map<String, String>>()
+    try {
+        val o = JSONObject(prefs.getString("meta", "{}") ?: "{}")
+        val ks = o.keys()
+        while (ks.hasNext()) {
+            val k = ks.next()
+            val ob = o.getJSONObject(k)
+            val m = HashMap<String, String>()
+            val es = ob.keys()
+            while (es.hasNext()) {
+                val ek = es.next()
+                m[ek] = ob.getString(ek)
+            }
+            out[k.toLong()] = m
+        }
+    } catch (e: Exception) { }
+    return out
+}
+
+fun saveMeta(prefs: android.content.SharedPreferences, m: Map<Long, Map<String, String>>) {
+    val o = JSONObject()
+    for ((k, v) in m) {
+        val ob = JSONObject()
+        for ((a, b) in v) ob.put(a, b)
+        o.put(k.toString(), ob)
+    }
+    prefs.edit().putString("meta", o.toString()).apply()
+}
+
+fun applyMeta(s: Song, m: Map<String, String>?): Song =
+    if (m == null) s else s.copy(
+        title = m["t"]?.takeIf { it.isNotBlank() } ?: s.title,
+        artist = m["a"]?.takeIf { it.isNotBlank() } ?: s.artist,
+        album = m["al"]?.takeIf { it.isNotBlank() } ?: s.album,
+        year = m["y"]?.toIntOrNull() ?: s.year
+    )
+
+@Composable
+fun MetaTool(
+    songs: List<Song>, current: Song?, edited: Set<Long>,
+    onSave: (Long, Map<String, String>?) -> Unit, onBack: () -> Unit
+) {
+    var targetId by remember { mutableStateOf(current?.id) }
+    val target = songs.find { it.id == targetId }
+    var t by remember { mutableStateOf("") }
+    var a by remember { mutableStateOf("") }
+    var al by remember { mutableStateOf("") }
+    var y by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf("") }
+    var picker by remember { mutableStateOf(false) }
+    var filter by remember { mutableStateOf("") }
+
+    LaunchedEffect(target) {
+        if (target != null) {
+            t = target.title
+            a = if (target.artist.isBlank() || target.artist == "<unknown>") "" else target.artist
+            al = if (target.album.isBlank() || target.album == "<unknown>") "" else target.album
+            y = if (target.year > 0) target.year.toString() else ""
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Text("◀ Editar datos", color = Neon, fontFamily = Mono, fontSize = 13.sp,
+            modifier = Modifier.clickable { if (picker) picker = false else onBack() }.padding(vertical = 10.dp))
+        if (picker) {
+            NeonField(filter, { filter = it }, "filtrar canciones", Modifier.fillMaxWidth())
+            val fl = songs.filter { filter.isBlank() || it.title.contains(filter, true) || it.artist.contains(filter, true) }
+            LazyColumn(Modifier.weight(1f)) {
+                items(fl) { s ->
+                    Column(Modifier.fillMaxWidth().clickable { targetId = s.id; picker = false }.padding(vertical = 10.dp)) {
+                        Text(s.title + (if (s.id in edited) "  (editada)" else ""), color = Color(0xFFCCFFEE),
+                            fontFamily = Mono, fontSize = 14.sp, maxLines = 1)
+                        Text(s.artist, color = Dim, fontFamily = Mono, fontSize = 11.sp, maxLines = 1)
+                    }
+                }
+            }
+        } else {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                Text("archivo: " + (target?.path?.substringAfterLast('/') ?: "ninguna canción"), color = Dim,
+                    fontFamily = Mono, fontSize = 11.sp, maxLines = 1)
+                Text("ELEGIR OTRA CANCIÓN", color = Neon, fontFamily = Mono, fontSize = 12.sp,
+                    modifier = Modifier.clickable { picker = true; filter = "" }.padding(vertical = 12.dp, horizontal = 4.dp))
+                NeonField(t, { t = it }, "título", Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
+                NeonField(a, { a = it }, "artista", Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
+                NeonField(al, { al = it }, "álbum", Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
+                NeonField(y, { y = it }, "año", Modifier.fillMaxWidth())
+                Text("GUARDAR CAMBIOS", color = Neon, fontFamily = Mono, fontSize = 13.sp,
+                    modifier = Modifier.clickable {
+                        val tg = target
+                        if (tg != null) {
+                            onSave(tg.id, mapOf("t" to t.trim(), "a" to a.trim(), "al" to al.trim(), "y" to y.trim()))
+                            status = "✓ guardado"
+                        } else status = "elige una canción primero"
+                    }.padding(vertical = 16.dp, horizontal = 4.dp))
+                if (target != null && target.id in edited) Text("RESTAURAR LOS DATOS ORIGINALES", color = Dim,
+                    fontFamily = Mono, fontSize = 12.sp,
+                    modifier = Modifier.clickable {
+                        onSave(target.id, null)
+                        status = "datos originales restaurados"
+                    }.padding(vertical = 12.dp, horizontal = 4.dp))
+                Text(status, color = Dim, fontFamily = Mono, fontSize = 11.sp)
+                Text("Los cambios se guardan en la app y se usan en la biblioteca, listas y reproductor; el archivo de audio no se modifica.",
+                    color = Dim, fontFamily = Mono, fontSize = 10.sp, modifier = Modifier.padding(top = 12.dp))
             }
         }
     }
