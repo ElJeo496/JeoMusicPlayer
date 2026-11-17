@@ -4,7 +4,11 @@ import android.Manifest
 import android.content.ComponentName
 import android.content.ContentUris
 import android.content.Context
+import android.app.Activity
+import android.content.Intent
 import android.os.Build
+import android.speech.RecognizerIntent
+import java.text.Normalizer
 import android.os.Bundle
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
@@ -169,6 +173,26 @@ fun Btn(label: String, on: Boolean = false, onClick: () -> Unit) {
     )
 }
 
+fun norm(s: String): String =
+    Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").lowercase()
+
+@Composable
+fun MicIcon(onClick: () -> Unit) {
+    Canvas(Modifier.size(48.dp).clickable { onClick() }) {
+        val w = size.width
+        val c = Offset(w / 2f, w / 2f)
+        val u = w * 0.17f
+        drawRoundRect(Neon, Offset(c.x - u * 0.6f, c.y - u * 1.6f), GSize(u * 1.2f, u * 2.2f), CornerRadius(u * 0.6f, u * 0.6f))
+        drawArc(
+            color = Neon, startAngle = 0f, sweepAngle = 180f, useCenter = false,
+            topLeft = Offset(c.x - u * 1.1f, c.y - u * 0.9f), size = GSize(u * 2.2f, u * 2.0f),
+            style = Stroke(3f, cap = StrokeCap.Round)
+        )
+        drawLine(Neon, Offset(c.x, c.y + u * 1.1f), Offset(c.x, c.y + u * 1.7f), 3f, StrokeCap.Round)
+        drawLine(Neon, Offset(c.x - u * 0.6f, c.y + u * 1.7f), Offset(c.x + u * 0.6f, c.y + u * 1.7f), 3f, StrokeCap.Round)
+    }
+}
+
 fun clean(x: String) = if (x.isBlank() || x == "<unknown>") "Desconocido" else x
 
 fun keyOf(kind: String, s: Song) = when (kind) {
@@ -295,6 +319,7 @@ fun App(startAction: String? = null, onHandled: () -> Unit = {}) {
     var delTarget by remember { mutableStateOf<String?>(null) }
     var plMenu by remember { mutableStateOf(false) }
     var repMode by remember { mutableStateOf(prefs.getInt("rep", 0)) }
+    var query by remember { mutableStateOf("") }
     var lyricsBack by remember { mutableStateOf("toolbox") }
     SideEffect {
         ThemeState.accent = PAL_ACCENT[eqPreset].first
@@ -355,18 +380,39 @@ fun App(startAction: String? = null, onHandled: () -> Unit = {}) {
         if (r[perm] == true) rawSongs = loadSongs(ctx)
     }
     LaunchedEffect(Unit) { launcher.launch(perms) }
+    val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val txt = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (r.resultCode == Activity.RESULT_OK && !txt.isNullOrBlank()) query = txt
+    }
+    val startVoice: () -> Unit = {
+        try {
+            voice.launch(
+                Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    .putExtra(RecognizerIntent.EXTRA_PROMPT, "Di el título, el artista o el álbum")
+            )
+        } catch (e: Exception) {
+            android.widget.Toast.makeText(ctx, "Este teléfono no tiene reconocimiento de voz disponible",
+                android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
 
     val exts = songs.map { it.ext }.filter { it.isNotEmpty() }.distinct().sorted()
     val shown = songs.filter { it.ext !in hidden && it.sec >= 30 }
     val counts = remember(songs, tick) { songs.associate { it.id to prefs.getInt("p${it.id}", 0) } }
     val sorted = if (sort == 0) shown.sortedBy { it.title.lowercase() } else shown.sortedByDescending { it.mod }
     val sel = selected
-    val list = if (sel != null && kind == "playlist") (playlists[sel] ?: listOf()).mapNotNull { id -> songs.find { it.id == id } }
+    val baseList = if (sel != null && kind == "playlist") (playlists[sel] ?: listOf()).mapNotNull { id -> songs.find { it.id == id } }
     else if (sel != null) sorted.filter { keyOf(kind, it) == sel } else when (tab) {
         1 -> sorted.filter { it.id.toString() in favs }
         2 -> shown.filter { (counts[it.id] ?: 0) > 0 }.sortedByDescending { counts[it.id] ?: 0 }
         else -> sorted
     }
+    val list = if (query.isBlank()) baseList else {
+        val q = norm(query)
+        baseList.filter { norm(it.title).contains(q) || norm(it.artist).contains(q) || norm(it.album).contains(q) }
+    }
+    LaunchedEffect(screen, selected) { query = "" }
 
     val goBack: () -> Unit = {
         when {
@@ -555,6 +601,12 @@ fun App(startAction: String? = null, onHandled: () -> Unit = {}) {
             } else {
                 Text("◀ " + (sel?.let { labelOf(kind, it) } ?: "biblioteca"), color = Neon, fontFamily = Mono, fontSize = 13.sp,
                     maxLines = 1, modifier = Modifier.clickable { goBack() }.padding(vertical = 10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    NeonField(query, { query = it }, "buscar canción, artista o álbum", Modifier.weight(1f))
+                    MicIcon(startVoice)
+                }
+                if (query.isNotBlank()) Text("${list.size} resultados", color = Dim, fontFamily = Mono, fontSize = 10.sp,
+                    modifier = Modifier.padding(top = 6.dp))
                 if (sel == null || kind == "playlist") {
                     Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 4.dp),
                         verticalAlignment = Alignment.CenterVertically) {
