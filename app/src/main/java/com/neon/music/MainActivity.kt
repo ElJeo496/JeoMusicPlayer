@@ -294,6 +294,7 @@ fun App(startAction: String? = null, onHandled: () -> Unit = {}) {
     var addTarget by remember { mutableStateOf<Song?>(null) }
     var delTarget by remember { mutableStateOf<String?>(null) }
     var plMenu by remember { mutableStateOf(false) }
+    var repMode by remember { mutableStateOf(prefs.getInt("rep", 0)) }
     var lyricsBack by remember { mutableStateOf("toolbox") }
     SideEffect {
         ThemeState.accent = PAL_ACCENT[eqPreset].first
@@ -331,7 +332,7 @@ fun App(startAction: String? = null, onHandled: () -> Unit = {}) {
         }
         if (c != null) {
             c.shuffleModeEnabled = prefs.getBoolean("shuffle", false)
-            c.repeatMode = prefs.getInt("repeat", Player.REPEAT_MODE_OFF)
+            c.repeatMode = if (prefs.getInt("rep", 0) == 0) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE
             c.addListener(l)
             playing = c.isPlaying; curId = c.currentMediaItem?.mediaId ?: ""
             curTitle = c.mediaMetadata.title?.toString() ?: ""
@@ -388,6 +389,7 @@ fun App(startAction: String? = null, onHandled: () -> Unit = {}) {
     DisposableEffect(Unit) {
         val l = android.content.SharedPreferences.OnSharedPreferenceChangeListener { sp, k ->
             if (k == "favs") favs = (sp.getStringSet("favs", emptySet()) ?: setOf()).toSet()
+            if (k == "rep") repMode = sp.getInt("rep", 0)
         }
         prefs.registerOnSharedPreferenceChangeListener(l)
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(l) }
@@ -464,10 +466,17 @@ fun App(startAction: String? = null, onHandled: () -> Unit = {}) {
         }
     )
 
+    val cycleRep: () -> Unit = {
+        val nm = (repMode + 1) % 3
+        prefs.edit().putInt("rep", nm).apply()
+        repMode = nm
+        controller?.repeatMode = if (nm == 0) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE
+    }
+
     if (full && curTitle.isNotEmpty()) {
-        NowPlaying(songs.find { it.id.toString() == curId }, playing, pos, dur, shuffle, repeat, controller, eqPreset,
+        NowPlaying(songs.find { it.id.toString() == curId }, playing, pos, dur, shuffle, repMode, controller, eqPreset,
             { eqPreset = (eqPreset + 1) % EQ_PRESETS.size; prefs.edit().putInt("pal", eqPreset).apply() },
-            prefs, { full = false }, { lyricsBack = "player"; full = false; screen = "lyrics" })
+            prefs, { full = false }, { lyricsBack = "player"; full = false; screen = "lyrics" }, cycleRep)
     } else {
     Column(Modifier.fillMaxSize().background(Bg).padding(16.dp).statusBarsPadding()) {
         Column(Modifier.weight(1f)) {

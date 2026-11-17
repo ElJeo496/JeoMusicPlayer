@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.layout.ContentScale
@@ -298,15 +299,22 @@ fun IconBtn(kind: Int, on: Boolean = false, big: Boolean = false, onClick: () ->
                 tri(Offset(c.x - u, c.y - u), Offset(c.x - u, c.y + u), Offset(c.x + u * 0.7f, c.y))
             }
             4 -> {
-                drawLine(col, Offset(c.x - u * 1.2f, c.y - u * 0.8f), Offset(c.x + u * 1.2f, c.y + u * 0.8f), 3f, StrokeCap.Round)
-                drawLine(col, Offset(c.x - u * 1.2f, c.y + u * 0.8f), Offset(c.x + u * 1.2f, c.y - u * 0.8f), 3f, StrokeCap.Round)
-                drawCircle(col, 3f, Offset(c.x + u * 1.2f, c.y + u * 0.8f))
-                drawCircle(col, 3f, Offset(c.x + u * 1.2f, c.y - u * 0.8f))
+                drawLine(col, Offset(c.x - u * 1.2f, c.y - u * 0.8f), Offset(c.x + u * 0.6f, c.y + u * 0.8f), 3f, StrokeCap.Round)
+                drawLine(col, Offset(c.x - u * 1.2f, c.y + u * 0.8f), Offset(c.x + u * 0.6f, c.y - u * 0.8f), 3f, StrokeCap.Round)
+                tri(Offset(c.x + u * 0.5f, c.y + u * 0.3f), Offset(c.x + u * 0.5f, c.y + u * 1.3f), Offset(c.x + u * 1.3f, c.y + u * 0.8f))
+                tri(Offset(c.x + u * 0.5f, c.y - u * 1.3f), Offset(c.x + u * 0.5f, c.y - u * 0.3f), Offset(c.x + u * 1.3f, c.y - u * 0.8f))
             }
             5, 6 -> {
-                drawRoundRect(col, Offset(c.x - u * 1.2f, c.y - u * 0.8f), GSize(u * 2.4f, u * 1.6f),
-                    CornerRadius(u * 0.6f, u * 0.6f), style = Stroke(3f))
-                if (kind == 6) drawLine(col, Offset(c.x, c.y - u * 0.35f), Offset(c.x, c.y + u * 0.35f), 3f, StrokeCap.Round)
+                drawLine(col, Offset(c.x - u * 1.2f, c.y - u * 0.1f), Offset(c.x - u * 1.2f, c.y - u * 0.7f), 3f, StrokeCap.Round)
+                drawLine(col, Offset(c.x - u * 1.2f, c.y - u * 0.7f), Offset(c.x + u * 0.6f, c.y - u * 0.7f), 3f, StrokeCap.Round)
+                tri(Offset(c.x + u * 0.5f, c.y - u * 1.15f), Offset(c.x + u * 0.5f, c.y - u * 0.25f), Offset(c.x + u * 1.2f, c.y - u * 0.7f))
+                drawLine(col, Offset(c.x + u * 1.2f, c.y + u * 0.1f), Offset(c.x + u * 1.2f, c.y + u * 0.7f), 3f, StrokeCap.Round)
+                drawLine(col, Offset(c.x + u * 1.2f, c.y + u * 0.7f), Offset(c.x - u * 0.6f, c.y + u * 0.7f), 3f, StrokeCap.Round)
+                tri(Offset(c.x - u * 0.5f, c.y + u * 0.25f), Offset(c.x - u * 0.5f, c.y + u * 1.15f), Offset(c.x - u * 1.2f, c.y + u * 0.7f))
+                if (kind == 6) {
+                    drawLine(col, Offset(c.x, c.y - u * 0.3f), Offset(c.x, c.y + u * 0.3f), 3f, StrokeCap.Round)
+                    drawLine(col, Offset(c.x - u * 0.25f, c.y - u * 0.1f), Offset(c.x, c.y - u * 0.3f), 3f, StrokeCap.Round)
+                }
             }
             else -> drawRect(col, Offset(c.x - u, c.y - u), GSize(u * 2f, u * 2f))
         }
@@ -339,7 +347,7 @@ fun Stage(
 @Composable
 fun NowPlaying(
     song: Song?, playing: Boolean, pos: Long, dur: Long, shuffle: Boolean, repeat: Int,
-    c: MediaController?, eqPreset: Int, onEq: () -> Unit, prefs: SharedPreferences, onClose: () -> Unit, onFindLyrics: () -> Unit
+    c: MediaController?, eqPreset: Int, onEq: () -> Unit, prefs: SharedPreferences, onClose: () -> Unit, onFindLyrics: () -> Unit, onRepeat: () -> Unit
 ) {
     val ctx = LocalContext.current
     val colors = EQ_PRESETS[eqPreset]
@@ -377,6 +385,13 @@ fun NowPlaying(
                 Text("◀ volver", color = Neon, fontFamily = Mono, fontSize = 12.sp,
                     modifier = Modifier.clickable { onClose() }.padding(vertical = 12.dp, horizontal = 4.dp))
                 Spacer(Modifier.weight(1f))
+                Text("COMPARTIR", color = Neon, fontFamily = Mono, fontSize = 11.sp,
+                    modifier = Modifier.clickable {
+                        val ci = lrc.indexOfLast { it.t <= pos }
+                        val line = if (ci >= 0) lrc[ci].text else ""
+                        shareCard(ctx, buildCard(song?.title ?: "", song?.artist ?: "", line, cover,
+                            Neon.toArgb(), Accent2.toArgb()))
+                    }.padding(horizontal = 10.dp, vertical = 12.dp))
                 Text(if (menu) "⚙ OPCIONES ▴" else "⚙ OPCIONES ▾", color = Neon, fontFamily = Mono, fontSize = 11.sp,
                     modifier = Modifier.clickable { menu = !menu }
                         .padding(horizontal = 10.dp, vertical = 12.dp))
@@ -442,15 +457,7 @@ fun NowPlaying(
                 IconBtn(0) { c?.seekToPreviousMediaItem() }
                 IconBtn(if (playing) 2 else 1, big = true) { c?.let { if (it.isPlaying) it.pause() else it.play() } }
                 IconBtn(3) { c?.seekToNextMediaItem() }
-                IconBtn(if (repeat == Player.REPEAT_MODE_ONE) 6 else 5, repeat != Player.REPEAT_MODE_OFF) {
-                    c?.let {
-                        it.repeatMode = when (it.repeatMode) {
-                            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
-                            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
-                            else -> Player.REPEAT_MODE_OFF
-                        }
-                    }
-                }
+                IconBtn(if (repeat == 1) 6 else 5, repeat != 0) { onRepeat() }
                 IconBtn(7) { c?.let { it.stop(); it.clearMediaItems() }; onClose() }
             }
             Spacer(Modifier.height(if (menu) 360.dp else 16.dp))

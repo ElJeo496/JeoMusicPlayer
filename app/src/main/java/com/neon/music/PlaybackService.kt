@@ -4,6 +4,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
@@ -36,6 +37,14 @@ class PlaybackService : MediaSessionService() {
         player.addListener(object : Player.Listener {
             override fun onEvents(p: Player, events: Player.Events) {
                 onPlayerEvents(p)
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                val sp = getSharedPreferences("jeo", MODE_PRIVATE)
+                if (sp.getInt("rep", 0) == 1) {
+                    player.repeatMode = Player.REPEAT_MODE_OFF
+                    sp.edit().putInt("rep", 0).apply()
+                }
             }
         })
         session = MediaSession.Builder(this, player).build()
