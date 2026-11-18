@@ -68,6 +68,7 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 object ThemeState {
     var accent by mutableStateOf(Color(0xFF19B5FF))
@@ -125,7 +126,11 @@ fun toItem(s: Song) = MediaItem.Builder()
     .setUri(ContentUris.withAppendedId(AUDIO_URI, s.id))
     .setMediaMetadata(
         MediaMetadata.Builder().setTitle(s.title).setArtist(s.artist).setAlbumTitle(s.album)
-            .setExtras(android.os.Bundle().apply { putString("path", s.path) }).build()
+            .setExtras(android.os.Bundle().apply {
+                putString("path", s.path)
+                putString("artist0", s.artist)
+                putString("album0", s.album)
+            }).build()
     )
     .build()
 
@@ -252,6 +257,13 @@ fun HomeIcon(kind: Int) {
                 drawCircle(Neon, u * 0.4f, Offset(c.x + u * 0.8f, c.y + u * 0.8f), style = st)
                 drawLine(Neon, Offset(c.x + u * 1.2f, c.y + u * 0.8f), Offset(c.x + u * 1.2f, c.y - u * 0.2f), 3f, StrokeCap.Round)
             }
+            9 -> {
+                drawCircle(Neon, u * 1.2f, c, style = st)
+                drawCircle(Neon, 3f, Offset(c.x - u * 0.45f, c.y - u * 0.3f))
+                drawCircle(Neon, 3f, Offset(c.x + u * 0.45f, c.y - u * 0.3f))
+                drawArc(color = Neon, startAngle = 20f, sweepAngle = 140f, useCenter = false,
+                    topLeft = Offset(c.x - u * 0.6f, c.y - u * 0.4f), size = GSize(u * 1.2f, u * 1.0f), style = st)
+            }
             else -> {
                 drawCircle(Neon, u * 1.1f, c, style = st)
                 drawCircle(Neon, u * 0.4f, c, style = st)
@@ -320,6 +332,14 @@ fun App(startAction: String? = null, onHandled: () -> Unit = {}) {
     var plMenu by remember { mutableStateOf(false) }
     var repMode by remember { mutableStateOf(prefs.getInt("rep", 0)) }
     var query by remember { mutableStateOf("") }
+    var moods by remember { mutableStateOf(loadMoods(prefs)) }
+    var analyzing by remember { mutableStateOf(false) }
+    var stopFlag by remember { mutableStateOf(false) }
+    var aDone by remember { mutableStateOf(0) }
+    var aTotal by remember { mutableStateOf(0) }
+    var activeMood by remember { mutableStateOf(prefs.getString("mood", "") ?: "") }
+    var carOn by remember { mutableStateOf(prefs.getBoolean("carlyrics", false)) }
+    val scope = rememberCoroutineScope()
     var lyricsBack by remember { mutableStateOf("toolbox") }
     SideEffect {
         ThemeState.accent = PAL_ACCENT[eqPreset].first
@@ -398,7 +418,7 @@ fun App(startAction: String? = null, onHandled: () -> Unit = {}) {
     }
 
     val exts = songs.map { it.ext }.filter { it.isNotEmpty() }.distinct().sorted()
-    val shown = songs.filter { it.ext !in hidden && it.sec >= 30 }
+    val shown = songs.filter { it.ext !in hidden && it.sec >= 30 && (activeMood.isEmpty() || moods[it.id] == activeMood) }
     val counts = remember(songs, tick) { songs.associate { it.id to prefs.getInt("p${it.id}", 0) } }
     val sorted = if (sort == 0) shown.sortedBy { it.title.lowercase() } else shown.sortedByDescending { it.mod }
     val sel = selected
@@ -538,7 +558,8 @@ fun App(startAction: String? = null, onHandled: () -> Unit = {}) {
                     HomeRow(4, "Favorita", "${shown.count { it.id.toString() in favs }} canciones") { tab = 1; selected = null; screen = "songs" }
                     HomeRow(5, "Más escuchadas", "${shown.count { (counts[it.id] ?: 0) > 0 }} canciones") { tab = 2; selected = null; screen = "songs" }
                     HomeRow(6, "Caja de herramientas", "letras, portadas y datos") { screen = "toolbox" }
-                    HomeRow(7, "Ajustes", "próximamente", false) { }
+                    HomeRow(9, "Estado de ánimo", if (activeMood.isEmpty()) "elige un ánimo y filtra tu música" else "ACTIVO: " + moodName(activeMood)) { screen = "mood" }
+                    HomeRow(7, "Ajustes", "letra en el carro") { screen = "settings" }
                 }
             } else if (screen == "groups") {
                 val groups = shown.groupBy { keyOf(kind, it) }.toList().sortedBy { labelOf(kind, it.first).lowercase() }
@@ -559,6 +580,42 @@ fun App(startAction: String? = null, onHandled: () -> Unit = {}) {
                         }
                     }
                 }
+            } else if (screen == "mood") {
+                MoodScreen(
+                    songs, moods, analyzing, aDone, aTotal, activeMood,
+                    onAnalyze = {
+                        if (!analyzing) {
+                            analyzing = true
+                            stopFlag = false
+                            aDone = 0
+                            aTotal = 0
+                            scope.launch {
+                                try {
+                                    moods = analyzeAll(ctx, songs, moods, { stopFlag }, { d, t -> aDone = d; aTotal = t }) { saveMoods(prefs, it) }
+                                } catch (e: Exception) { }
+                                analyzing = false
+                            }
+                        }
+                    },
+                    onStop = { stopFlag = true },
+                    onPick = { code ->
+                        activeMood = if (activeMood == code) "" else code
+                        prefs.edit().putString("mood", activeMood).apply()
+                    },
+                    onPlay = { code ->
+                        val l = songs.filter { moods[it.id] == code }.shuffled()
+                        controller?.let { c ->
+                            if (l.isNotEmpty()) {
+                                c.setMediaItems(l.map { toItem(it) }, 0, 0L)
+                                c.prepare(); c.play()
+                                full = true
+                            }
+                        }
+                    },
+                    onBack = { goBack() }
+                )
+            } else if (screen == "settings") {
+                SettingsScreen(carOn, { carOn = it; prefs.edit().putBoolean("carlyrics", it).apply() }, { goBack() })
             } else if (screen == "toolbox") {
                 ToolboxHome({ goBack() }, { lyricsBack = "toolbox"; screen = "lyrics" }, { screen = "covers" }, { screen = "meta" })
             } else if (screen == "lyrics") {
@@ -605,6 +662,8 @@ fun App(startAction: String? = null, onHandled: () -> Unit = {}) {
                     NeonField(query, { query = it }, "buscar canción, artista o álbum", Modifier.weight(1f))
                     MicIcon(startVoice)
                 }
+                if (activeMood.isNotEmpty()) Text("ÁNIMO: " + moodName(activeMood) + "  ✕", color = Accent2, fontFamily = Mono, fontSize = 11.sp,
+                    modifier = Modifier.clickable { activeMood = ""; prefs.edit().putString("mood", "").apply() }.padding(vertical = 8.dp))
                 if (query.isNotBlank()) Text("${list.size} resultados", color = Dim, fontFamily = Mono, fontSize = 10.sp,
                     modifier = Modifier.padding(top = 6.dp))
                 if (sel == null || kind == "playlist") {

@@ -25,6 +25,8 @@ class PlaybackService : MediaSessionService() {
     private var curId: String? = null
     private var cover: Bitmap? = null
     private var lrc: List<Lrc> = emptyList()
+    private var lastCarLine: String? = null
+    private var lastTransId: String? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -40,6 +42,10 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                val tid = mediaItem?.mediaId
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED && tid == lastTransId) return
+                lastTransId = tid
+                lastCarLine = null
                 val sp = getSharedPreferences("jeo", MODE_PRIVATE)
                 if (sp.getInt("rep", 0) == 1) {
                     player.repeatMode = Player.REPEAT_MODE_OFF
@@ -53,8 +59,8 @@ class PlaybackService : MediaSessionService() {
     private fun state(p: Player): WState {
         val md = p.currentMediaItem?.mediaMetadata
         val title = md?.title?.toString() ?: ""
-        val artist = md?.artist?.toString() ?: ""
-        val album = md?.albumTitle?.toString() ?: ""
+        val artist = md?.extras?.getString("artist0") ?: md?.artist?.toString() ?: ""
+        val album = md?.extras?.getString("album0") ?: md?.albumTitle?.toString() ?: ""
         val line = if (album.isBlank() || album == "<unknown>") artist else "$artist · $album"
         val pos = p.currentPosition
         val i = lrc.indexOfLast { it.t <= pos }
@@ -89,10 +95,24 @@ class PlaybackService : MediaSessionService() {
         tick?.cancel()
         if (p.isPlaying) tick = main.launch {
             while (true) {
-                delay(1000)
+                delay(700)
                 if (PlayerWidget.count(applicationContext) > 0) PlayerWidget.partial(applicationContext, state(p))
+                updateCar(p)
             }
         }
+    }
+
+    private fun updateCar(p: Player) {
+        if (lrc.isEmpty() && lastCarLine == null) return
+        val on = getSharedPreferences("jeo", MODE_PRIVATE).getBoolean("carlyrics", false)
+        val item = p.currentMediaItem ?: return
+        val artist0 = item.mediaMetadata.extras?.getString("artist0") ?: item.mediaMetadata.artist?.toString() ?: ""
+        val i = lrc.indexOfLast { it.t <= p.currentPosition }
+        val line = if (on && i >= 0) lrc[i].text.ifBlank { "♪" } else null
+        if (line == lastCarLine) return
+        lastCarLine = line
+        val md = item.mediaMetadata.buildUpon().setArtist(line ?: artist0).build()
+        p.replaceMediaItem(p.currentMediaItemIndex, item.buildUpon().setMediaMetadata(md).build())
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
