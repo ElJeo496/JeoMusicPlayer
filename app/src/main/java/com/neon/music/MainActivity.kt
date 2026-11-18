@@ -439,7 +439,7 @@ fun App(startAction: String? = null, onHandled: () -> Unit = {}) {
             full -> full = false
             screen == "lyrics" -> { if (lyricsBack == "player") { screen = "home"; full = true } else screen = "toolbox" }
             screen == "covers" -> screen = "toolbox"
-            screen == "meta" -> screen = "toolbox"
+            screen == "meta" -> { if (lyricsBack == "player") { screen = "home"; full = true } else screen = "toolbox" }
             screen == "songs" && selected != null -> { selected = null; screen = if (kind == "playlist") "playlists" else "groups" }
             else -> { selected = null; screen = "home" }
         }
@@ -542,7 +542,9 @@ fun App(startAction: String? = null, onHandled: () -> Unit = {}) {
     if (full && curTitle.isNotEmpty()) {
         NowPlaying(songs.find { it.id.toString() == curId }, playing, pos, dur, shuffle, repMode, controller, eqPreset,
             { eqPreset = (eqPreset + 1) % EQ_PRESETS.size; prefs.edit().putInt("pal", eqPreset).apply() },
-            prefs, { full = false }, { lyricsBack = "player"; full = false; screen = "lyrics" }, cycleRep)
+            prefs, { full = false }, { lyricsBack = "player"; full = false; screen = "lyrics" }, cycleRep,
+            { addTarget = songs.find { it.id.toString() == curId } },
+            { lyricsBack = "player"; full = false; screen = "meta" })
     } else {
     Column(Modifier.fillMaxSize().background(Bg).padding(16.dp).statusBarsPadding()) {
         Column(Modifier.weight(1f)) {
@@ -617,7 +619,7 @@ fun App(startAction: String? = null, onHandled: () -> Unit = {}) {
             } else if (screen == "settings") {
                 SettingsScreen(carOn, { carOn = it; prefs.edit().putBoolean("carlyrics", it).apply() }, { goBack() })
             } else if (screen == "toolbox") {
-                ToolboxHome({ goBack() }, { lyricsBack = "toolbox"; screen = "lyrics" }, { screen = "covers" }, { screen = "meta" })
+                ToolboxHome({ goBack() }, { lyricsBack = "toolbox"; screen = "lyrics" }, { screen = "covers" }, { lyricsBack = "toolbox"; screen = "meta" })
             } else if (screen == "lyrics") {
                 LyricsTool(songs, songs.find { it.id.toString() == curId }, { goBack() })
             } else if (screen == "meta") {

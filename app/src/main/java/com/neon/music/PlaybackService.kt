@@ -27,6 +27,8 @@ class PlaybackService : MediaSessionService() {
     private var lrc: List<Lrc> = emptyList()
     private var lastCarLine: String? = null
     private var lastTransId: String? = null
+    private var sleepJob: Job? = null
+    private var sleepAtEnd = false
 
     override fun onCreate() {
         super.onCreate()
@@ -46,6 +48,11 @@ class PlaybackService : MediaSessionService() {
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED && tid == lastTransId) return
                 lastTransId = tid
                 lastCarLine = null
+                if (sleepAtEnd && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                    player.pause()
+                    sleepAtEnd = false
+                    getSharedPreferences("jeo", MODE_PRIVATE).edit().putLong("sleep_end", 0L).apply()
+                }
                 val sp = getSharedPreferences("jeo", MODE_PRIVATE)
                 if (sp.getInt("rep", 0) == 1) {
                     player.repeatMode = Player.REPEAT_MODE_OFF
@@ -121,6 +128,27 @@ class PlaybackService : MediaSessionService() {
             "jeo.PLAYPAUSE" -> if (p != null) { if (p.isPlaying) p.pause() else p.play() }
             "jeo.NEXT" -> p?.seekToNextMediaItem()
             "jeo.PREV" -> p?.seekToPreviousMediaItem()
+            "jeo.SLEEP" -> {
+                val min = intent?.getIntExtra("min", 0) ?: 0
+                val sp = getSharedPreferences("jeo", MODE_PRIVATE)
+                sleepJob?.cancel()
+                sleepAtEnd = false
+                when {
+                    min > 0 -> {
+                        sp.edit().putLong("sleep_end", System.currentTimeMillis() + min * 60_000L).apply()
+                        sleepJob = main.launch {
+                            delay(min * 60_000L)
+                            session?.player?.pause()
+                            sp.edit().putLong("sleep_end", 0L).apply()
+                        }
+                    }
+                    min < 0 -> {
+                        sleepAtEnd = true
+                        sp.edit().putLong("sleep_end", -1L).apply()
+                    }
+                    else -> sp.edit().putLong("sleep_end", 0L).apply()
+                }
+            }
             "jeo.SHUFFLE" -> if (p != null) p.shuffleModeEnabled = !p.shuffleModeEnabled
             "jeo.FAV" -> {
                 val id = curId

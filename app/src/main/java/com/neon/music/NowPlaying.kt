@@ -271,15 +271,19 @@ fun Knob(label: String, v: Float, lo: Float, hi: Float, onChange: (Float) -> Uni
 }
 
 @Composable
-fun IconBtn(kind: Int, on: Boolean = false, big: Boolean = false, onClick: () -> Unit) {
+fun IconBtn(kind: Int, on: Boolean = false, big: Boolean = false, plain: Boolean = false, onClick: () -> Unit) {
     val s = if (big) 64.dp else 44.dp
-    val col = if (on || big) Neon else Dim
+    val col = if (plain && big) Bg else if (on) Neon else if (plain) Color(0xFFE8F6FF) else if (big) Neon else Dim
     Canvas(Modifier.size(s).clickable { onClick() }) {
         val w = size.width
         val c = Offset(w / 2f, w / 2f)
         val u = w * (if (big) 0.2f else 0.18f)
-        drawCircle(col, w / 2f - 2f, c, style = Stroke(if (big) 3f else 2f))
-        if (big) drawCircle(Neon.copy(alpha = 0.15f), w / 2f - 2f, c)
+        if (plain) {
+            if (big) drawCircle(Neon, w / 2f - 2f, c)
+        } else {
+            drawCircle(col, w / 2f - 2f, c, style = Stroke(if (big) 3f else 2f))
+            if (big) drawCircle(Neon.copy(alpha = 0.15f), w / 2f - 2f, c)
+        }
         fun tri(a: Offset, b: Offset, d: Offset) {
             val p = Path(); p.moveTo(a.x, a.y); p.lineTo(b.x, b.y); p.lineTo(d.x, d.y); p.close()
             drawPath(p, col)
@@ -335,10 +339,11 @@ fun Stage(
                 style = TextStyle(shadow = Shadow(Color.White, blurRadius = 16f)))
             Text(song?.artist ?: "", color = Color.White, fontFamily = Mono, fontSize = 12.sp, maxLines = 1)
         }
-        if (mode == 0 || mode == 1) {
+        if (mode == 0 || mode == 1 || mode == 4) {
             if (cover != null) Image(cover.asImageBitmap(), "portada", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             else Text("♪", color = Neon, fontSize = 90.sp)
         }
+        if (mode == 4) Viz(style, colors, playing, speed, bright * 0.7f, Modifier.fillMaxSize())
         if (mode == 1) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)))
         if (mode == 1 || mode == 2) LyricsView(lrc, plain, pos, bright, blurAmt, colors, hasAll, onFind) { onGrant() }
     }
@@ -347,18 +352,20 @@ fun Stage(
 @Composable
 fun NowPlaying(
     song: Song?, playing: Boolean, pos: Long, dur: Long, shuffle: Boolean, repeat: Int,
-    c: MediaController?, eqPreset: Int, onEq: () -> Unit, prefs: SharedPreferences, onClose: () -> Unit, onFindLyrics: () -> Unit, onRepeat: () -> Unit
+    c: MediaController?, eqPreset: Int, onEq: () -> Unit, prefs: SharedPreferences, onClose: () -> Unit, onFindLyrics: () -> Unit, onRepeat: () -> Unit,
+    onAddToList: () -> Unit, onEdit: () -> Unit
 ) {
     val ctx = LocalContext.current
     val colors = EQ_PRESETS[eqPreset]
     val hasAll = Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()
-    var skin by remember { mutableStateOf(prefs.getInt("skin", 0)) }
+    var skin by remember { mutableStateOf(prefs.getInt("skin2", 0)) }
     var mode by remember { mutableStateOf(prefs.getInt("mode", 0)) }
     var style by remember { mutableStateOf(prefs.getInt("vstyle", 5)) }
     var speed by remember { mutableStateOf(prefs.getFloat("vspeed", 1f)) }
     var bright by remember { mutableStateOf(prefs.getFloat("vbright", 0.9f)) }
     var blurAmt by remember { mutableStateOf(prefs.getFloat("lblur", 0.5f)) }
     var menu by remember { mutableStateOf(false) }
+    var bgFx by remember { mutableStateOf(prefs.getBoolean("bgfx", true)) }
     var cover by remember(song?.id) { mutableStateOf<Bitmap?>(null) }
     var lrc by remember(song?.id) { mutableStateOf(listOf<Lrc>()) }
     var plain by remember(song?.id) { mutableStateOf<String?>(null) }
@@ -376,11 +383,11 @@ fun NowPlaying(
             Uri.parse("package:" + ctx.packageName)))
     }
     val progress = if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f
-    val bgMod = if (skin == 0) Modifier.background(Brush.verticalGradient(listOf(Color(0xFF0B1F3F), Color(0xFF050A14))))
+    val bgMod = if (skin == 1) Modifier.background(Brush.verticalGradient(listOf(Color(0xFF0B1F3F), Color(0xFF050A14))))
                 else Modifier.background(Bg)
 
     Box(Modifier.fillMaxSize().then(bgMod)) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        if (skin != 0) Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("◀ volver", color = Neon, fontFamily = Mono, fontSize = 12.sp,
                     modifier = Modifier.clickable { onClose() }.padding(vertical = 12.dp, horizontal = 4.dp))
@@ -397,7 +404,7 @@ fun NowPlaying(
                         .padding(horizontal = 10.dp, vertical = 12.dp))
             }
             Spacer(Modifier.height(8.dp))
-            if (skin == 0) {
+            if (skin == 1) {
                 Box(Modifier.fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
                     Canvas(Modifier.fillMaxSize()) {
                         val w = size.width
@@ -462,6 +469,17 @@ fun NowPlaying(
             }
             Spacer(Modifier.height(if (menu) 360.dp else 16.dp))
         }
+        if (skin == 0) CristalSkin(
+            song, playing, pos, dur, shuffle, repeat, c, cover, lrc, plain, hasAll,
+            mode, style, colors, speed, bright, blurAmt, bgFx, prefs,
+            onClose, onFindLyrics, grant, onRepeat, { menu = !menu }, onAddToList, onEdit,
+            {
+                val ci = lrc.indexOfLast { it.t <= pos }
+                val line = if (ci >= 0) lrc[ci].text else ""
+                shareCard(ctx, buildCard(song?.title ?: "", song?.artist ?: "", line, cover, Neon.toArgb(), Accent2.toArgb()))
+            },
+            { style = (style + 1) % 9; prefs.edit().putInt("vstyle", style).apply() }
+        )
         if (menu) Box(
             Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { menu = false }
         )
@@ -473,14 +491,14 @@ fun NowPlaying(
             Text("skin", color = Dim, fontFamily = Mono, fontSize = 11.sp)
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("HUD", "CLÁSICO").forEachIndexed { i, n ->
-                    Chip(n, skin == i) { skin = i; prefs.edit().putInt("skin", i).apply() }
+                listOf("CRISTAL", "HUD", "CLÁSICO").forEachIndexed { i, n ->
+                    Chip(n, skin == i) { skin = i; prefs.edit().putInt("skin2", i).apply() }
                 }
             }
             Text("vista", color = Dim, fontFamily = Mono, fontSize = 11.sp)
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("PORTADA", "LETRA+PORTADA", "SOLO LETRA", "VISUAL").forEachIndexed { i, n ->
+                listOf("PORTADA", "LETRA+PORTADA", "SOLO LETRA", "VISUAL", "PORTADA+EFECTO").forEachIndexed { i, n ->
                     Chip(n, mode == i) { mode = i; prefs.edit().putInt("mode", i).apply() }
                 }
             }
@@ -494,8 +512,14 @@ fun NowPlaying(
             Knob("velocidad", speed, 0.3f, 3f, { speed = it }) { prefs.edit().putFloat("vspeed", speed).apply() }
             Knob("brillo", bright, 0.2f, 1f, { bright = it }) { prefs.edit().putFloat("vbright", bright).apply() }
             Knob("difuminado", blurAmt, 0f, 1f, { blurAmt = it }) { prefs.edit().putFloat("lblur", blurAmt).apply() }
+            Chip(if (bgFx) "EFECTO DE FONDO: SÍ" else "EFECTO DE FONDO: NO", bgFx) {
+                bgFx = !bgFx
+                prefs.edit().putBoolean("bgfx", bgFx).apply()
+            }
             Text("colores: ${EQ_NAMES[eqPreset]} (toca para cambiar)", color = Neon, fontFamily = Mono, fontSize = 11.sp,
                 modifier = Modifier.clickable { onEq() }.padding(vertical = 12.dp))
+            Text("DETENER REPRODUCCIÓN", color = Dim, fontFamily = Mono, fontSize = 11.sp,
+                modifier = Modifier.clickable { c?.let { it.stop(); it.clearMediaItems() }; onClose() }.padding(vertical = 12.dp))
         }
     }
 }
