@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -92,8 +93,8 @@ fun waveBase(id: Long, n: Int): FloatArray {
 }
 
 @Composable
-fun WaveSeek(id: Long, progress: Float, playing: Boolean, onSeek: (Float) -> Unit, modifier: Modifier) {
-    val base = remember(id) { waveBase(id, 90) }
+fun WaveSeek(id: Long, real: FloatArray?, progress: Float, playing: Boolean, onSeek: (Float) -> Unit, modifier: Modifier) {
+    val base = remember(id, real) { real ?: waveBase(id, 90) }
     val cb by rememberUpdatedState(onSeek)
     var t by remember { mutableStateOf(0f) }
     LaunchedEffect(playing) {
@@ -196,10 +197,11 @@ fun CristalSkin(
     mode: Int, style: Int, colors: List<Color>, speed: Float, bright: Float, blurAmt: Float, bgFx: Boolean,
     prefs: SharedPreferences,
     onClose: () -> Unit, onFind: () -> Unit, onGrant: () -> Unit, onRepeat: () -> Unit, onOptions: () -> Unit,
-    onAddToList: () -> Unit, onEdit: () -> Unit, onShare: () -> Unit, onStyle: () -> Unit
+    onAddToList: () -> Unit, onEdit: () -> Unit, onStyle: () -> Unit
 ) {
     val ctx = LocalContext.current
     val id = song?.id ?: -1L
+    val real by produceState<FloatArray?>(null, id) { value = if (id >= 0L) waveFor(ctx, id) else null }
     var info by remember(id) { mutableStateOf("") }
     LaunchedEffect(id) {
         if (song != null) info = withContext(Dispatchers.IO) { audioInfo(ctx, song) }
@@ -226,6 +228,12 @@ fun CristalSkin(
     val progress = if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f
     val white = Color(0xFFE8F6FF)
     val album = song?.album?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "Ahora suena"
+    val doShare: () -> Unit = {
+        val ci = lrc.indexOfLast { it.t <= pos }
+        val line = if (ci >= 0) lrc[ci].text else ""
+        shareCard(ctx, buildCard(song?.title ?: "", song?.artist ?: "", album, line, cover,
+            Neon.toArgb(), Accent2.toArgb(), info, real, progress, pos, dur))
+    }
 
     Box(Modifier.fillMaxSize()) {
         val small = remember(cover) { cover?.let { Bitmap.createScaledBitmap(it, 24, 24, true) } }
@@ -250,7 +258,7 @@ fun CristalSkin(
                         onFind, onGrant, Modifier.fillMaxSize().clip(RoundedCornerShape(28.dp)))
                     Column(Modifier.align(Alignment.TopEnd).padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         GlassBtn(onEdit) { Ico(3) }
-                        GlassBtn(onShare) { Ico(4) }
+                        GlassBtn(doShare) { Ico(4) }
                     }
                 }
             }
@@ -294,7 +302,7 @@ fun CristalSkin(
                 }
                 GlassBtn(onStyle) { Ico(7) }
             }
-            WaveSeek(id, progress, playing, { f -> c?.seekTo((f * dur).toLong()) },
+            WaveSeek(id, real, progress, playing, { f -> c?.seekTo((f * dur).toLong()) },
                 Modifier.fillMaxWidth().padding(top = 12.dp).height(64.dp))
             Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(fmt(pos / 1000), color = Color.White.copy(alpha = 0.7f), fontFamily = Mono, fontSize = 12.sp)

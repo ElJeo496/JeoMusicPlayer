@@ -7,6 +7,8 @@ import android.content.Context
 import android.app.Activity
 import android.content.Intent
 import android.os.Build
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import android.speech.RecognizerIntent
 import java.text.Normalizer
 import android.os.Bundle
@@ -178,6 +180,10 @@ fun Btn(label: String, on: Boolean = false, onClick: () -> Unit) {
     )
 }
 
+fun Modifier.glass(r: Dp = 20.dp): Modifier =
+    this.clip(RoundedCornerShape(r)).background(Color.White.copy(alpha = 0.07f))
+        .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(r))
+
 fun norm(s: String): String =
     Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").lowercase()
 
@@ -275,12 +281,13 @@ fun HomeIcon(kind: Int) {
 @Composable
 fun HomeRow(kind: Int, title: String, count: String, enabled: Boolean = true, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(enabled = enabled) { onClick() }.padding(vertical = 14.dp),
+        Modifier.fillMaxWidth().padding(vertical = 5.dp).glass().clickable(enabled = enabled) { onClick() }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         HomeIcon(kind)
         Column(Modifier.weight(1f).padding(start = 16.dp)) {
-            Text(title, color = if (enabled) Color(0xFFCCFFEE) else Dim, fontFamily = Mono, fontSize = 15.sp)
+            Text(title, color = if (enabled) Color(0xFFE8F6FF) else Dim, fontFamily = Mono, fontSize = 15.sp)
             if (count.isNotEmpty()) Text(count, color = Dim, fontFamily = Mono, fontSize = 11.sp)
         }
         Text("›", color = Dim, fontSize = 22.sp)
@@ -339,6 +346,7 @@ fun App(startAction: String? = null, onHandled: () -> Unit = {}) {
     var aTotal by remember { mutableStateOf(0) }
     var activeMood by remember { mutableStateOf(prefs.getString("mood", "") ?: "") }
     var carOn by remember { mutableStateOf(prefs.getBoolean("carlyrics", false)) }
+    var xfade by remember { mutableStateOf(prefs.getInt("xfade", 0)) }
     val scope = rememberCoroutineScope()
     var lyricsBack by remember { mutableStateOf("toolbox") }
     SideEffect {
@@ -532,6 +540,10 @@ fun App(startAction: String? = null, onHandled: () -> Unit = {}) {
         }
     )
 
+    val bgCover by produceState<Bitmap?>(null, curId, CoverState.ver) {
+        value = curId.toLongOrNull()?.let { loadCover(ctx, it) }?.let { Bitmap.createScaledBitmap(it, 24, 24, true) }
+    }
+    val bc = bgCover
     val cycleRep: () -> Unit = {
         val nm = (repMode + 1) % 3
         prefs.edit().putInt("rep", nm).apply()
@@ -546,7 +558,10 @@ fun App(startAction: String? = null, onHandled: () -> Unit = {}) {
             { addTarget = songs.find { it.id.toString() == curId } },
             { lyricsBack = "player"; full = false; screen = "meta" })
     } else {
-    Column(Modifier.fillMaxSize().background(Bg).padding(16.dp).statusBarsPadding()) {
+    Box(Modifier.fillMaxSize().background(Bg)) {
+    if (bc != null) Image(bc.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = 0.4f)
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xCC070B10), Color(0xF2070B10)))))
+    Column(Modifier.fillMaxSize().padding(16.dp).statusBarsPadding()) {
         Column(Modifier.weight(1f)) {
             if (screen == "home") {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -571,7 +586,8 @@ fun App(startAction: String? = null, onHandled: () -> Unit = {}) {
                 LazyColumn(Modifier.weight(1f)) {
                     items(groups) { g ->
                         Row(
-                            Modifier.fillMaxWidth().clickable { selected = g.first; screen = "songs" }.padding(vertical = 12.dp),
+                            Modifier.fillMaxWidth().padding(vertical = 5.dp).glass().clickable { selected = g.first; screen = "songs" }
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(Modifier.weight(1f)) {
@@ -617,7 +633,8 @@ fun App(startAction: String? = null, onHandled: () -> Unit = {}) {
                     onBack = { goBack() }
                 )
             } else if (screen == "settings") {
-                SettingsScreen(carOn, { carOn = it; prefs.edit().putBoolean("carlyrics", it).apply() }, { goBack() })
+                SettingsScreen(carOn, { carOn = it; prefs.edit().putBoolean("carlyrics", it).apply() },
+                    xfade, { xfade = it; prefs.edit().putInt("xfade", it).apply() }, { goBack() })
             } else if (screen == "toolbox") {
                 ToolboxHome({ goBack() }, { lyricsBack = "toolbox"; screen = "lyrics" }, { screen = "covers" }, { lyricsBack = "toolbox"; screen = "meta" })
             } else if (screen == "lyrics") {
@@ -643,8 +660,9 @@ fun App(startAction: String? = null, onHandled: () -> Unit = {}) {
                 LazyColumn(Modifier.weight(1f)) {
                     items(playlists.toList()) { p ->
                         Row(
-                            Modifier.fillMaxWidth().clickable { kind = "playlist"; selected = p.first; screen = "songs" }
-                                .padding(vertical = 12.dp),
+                            Modifier.fillMaxWidth().padding(vertical = 5.dp).glass()
+                                .clickable { kind = "playlist"; selected = p.first; screen = "songs" }
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(Modifier.weight(1f)) {
@@ -777,6 +795,7 @@ fun App(startAction: String? = null, onHandled: () -> Unit = {}) {
         }
     }
     }
+    }
 }
 
 @Composable
@@ -786,7 +805,7 @@ fun MiniBar(
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val bmp by produceState<Bitmap?>(null, id, CoverState.ver) { value = id.toLongOrNull()?.let { loadCover(ctx, it) } }
-    Column(Modifier.fillMaxWidth().background(Color(0xFF0B141C))) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color.White.copy(alpha = 0.09f))) {
         Eq(playing, colors, 18.dp, onEq)
         Row(Modifier.fillMaxWidth().clickable { onOpen() }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
             val b = bmp

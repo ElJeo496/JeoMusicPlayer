@@ -28,6 +28,9 @@ class PlaybackService : MediaSessionService() {
     private var lastCarLine: String? = null
     private var lastTransId: String? = null
     private var sleepJob: Job? = null
+    private var ghost: ExoPlayer? = null
+    private var fading = false
+    private var fadeJob: Job? = null
     private var sleepAtEnd = false
 
     override fun onCreate() {
@@ -79,6 +82,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun onPlayerEvents(p: Player) {
+        if (fading && !p.isPlaying) endFade()
         val item = p.currentMediaItem
         val id = item?.mediaId
         if (id != curId) {
@@ -105,8 +109,52 @@ class PlaybackService : MediaSessionService() {
                 delay(700)
                 if (PlayerWidget.count(applicationContext) > 0) PlayerWidget.partial(applicationContext, state(p))
                 updateCar(p)
+                maybeCrossfade(p)
             }
         }
+    }
+
+    private fun maybeCrossfade(p: Player) {
+        val secs = getSharedPreferences("jeo", MODE_PRIVATE).getInt("xfade", 0)
+        if (secs <= 0 || fading || !p.isPlaying || sleepAtEnd) return
+        if (p.repeatMode == Player.REPEAT_MODE_ONE || !p.hasNextMediaItem()) return
+        val dur = p.duration
+        if (dur <= 0L || dur < secs * 2000L) return
+        val left = dur - p.currentPosition
+        if (left > secs * 1000L || left < 400L) return
+        startCrossfade(p, secs)
+    }
+
+    private fun startCrossfade(p: Player, secs: Int) {
+        val item = p.currentMediaItem ?: return
+        val pos = p.currentPosition
+        fading = true
+        val g = ExoPlayer.Builder(this).build()
+        ghost = g
+        g.setMediaItem(item, pos)
+        g.volume = 1f
+        g.prepare()
+        g.play()
+        p.volume = 0f
+        p.seekToNextMediaItem()
+        fadeJob?.cancel()
+        fadeJob = main.launch {
+            val steps = secs * 20
+            for (i in 1..steps) {
+                delay(50)
+                val t = i / steps.toFloat()
+                p.volume = t
+                g.volume = 1f - t
+            }
+            endFade()
+        }
+    }
+
+    private fun endFade() {
+        ghost?.release()
+        ghost = null
+        fading = false
+        session?.player?.volume = 1f
     }
 
     private fun updateCar(p: Player) {
@@ -172,6 +220,8 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        ghost?.release()
+        ghost = null
         main.cancel()
         session?.run { player.release(); release() }
         session = null

@@ -256,9 +256,11 @@ fun LyricsView(lrc: List<Lrc>, plain: String?, pos: Long, bright: Float, blurAmt
 
 @Composable
 fun Chip(label: String, on: Boolean, onClick: () -> Unit) {
-    Text(label, color = if (on) Neon else Dim, fontFamily = Mono, fontSize = 11.sp,
-        modifier = Modifier.border(1.dp, if (on) Neon else Color(0xFF223344)).clickable { onClick() }
-            .padding(horizontal = 10.dp, vertical = 12.dp))
+    Text(label, color = if (on) Neon else Color(0xFFB8C4D0), fontFamily = Mono, fontSize = 11.sp,
+        modifier = Modifier.clip(RoundedCornerShape(50))
+            .background(if (on) Neon.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.08f))
+            .border(1.dp, if (on) Neon else Color.White.copy(alpha = 0.14f), RoundedCornerShape(50))
+            .clickable { onClick() }.padding(horizontal = 14.dp, vertical = 10.dp))
 }
 
 @Composable
@@ -352,13 +354,13 @@ fun Stage(
 @Composable
 fun NowPlaying(
     song: Song?, playing: Boolean, pos: Long, dur: Long, shuffle: Boolean, repeat: Int,
-    c: MediaController?, eqPreset: Int, onEq: () -> Unit, prefs: SharedPreferences, onClose: () -> Unit, onFindLyrics: () -> Unit, onRepeat: () -> Unit,
+    c: MediaController?, eqPreset: Int, onEq: () -> Unit, prefs: SharedPreferences,
+    onClose: () -> Unit, onFindLyrics: () -> Unit, onRepeat: () -> Unit,
     onAddToList: () -> Unit, onEdit: () -> Unit
 ) {
     val ctx = LocalContext.current
     val colors = EQ_PRESETS[eqPreset]
     val hasAll = Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()
-    var skin by remember { mutableStateOf(prefs.getInt("skin2", 0)) }
     var mode by remember { mutableStateOf(prefs.getInt("mode", 0)) }
     var style by remember { mutableStateOf(prefs.getInt("vstyle", 5)) }
     var speed by remember { mutableStateOf(prefs.getFloat("vspeed", 1f)) }
@@ -382,144 +384,51 @@ fun NowPlaying(
         ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
             Uri.parse("package:" + ctx.packageName)))
     }
-    val progress = if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f
-    val bgMod = if (skin == 1) Modifier.background(Brush.verticalGradient(listOf(Color(0xFF0B1F3F), Color(0xFF050A14))))
-                else Modifier.background(Bg)
+    val label = Color.White.copy(alpha = 0.5f)
 
-    Box(Modifier.fillMaxSize().then(bgMod)) {
-        if (skin != 0) Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("◀ volver", color = Neon, fontFamily = Mono, fontSize = 12.sp,
-                    modifier = Modifier.clickable { onClose() }.padding(vertical = 12.dp, horizontal = 4.dp))
-                Spacer(Modifier.weight(1f))
-                Text("COMPARTIR", color = Neon, fontFamily = Mono, fontSize = 11.sp,
-                    modifier = Modifier.clickable {
-                        val ci = lrc.indexOfLast { it.t <= pos }
-                        val line = if (ci >= 0) lrc[ci].text else ""
-                        shareCard(ctx, buildCard(song?.title ?: "", song?.artist ?: "", line, cover,
-                            Neon.toArgb(), Accent2.toArgb()))
-                    }.padding(horizontal = 10.dp, vertical = 12.dp))
-                Text(if (menu) "⚙ OPCIONES ▴" else "⚙ OPCIONES ▾", color = Neon, fontFamily = Mono, fontSize = 11.sp,
-                    modifier = Modifier.clickable { menu = !menu }
-                        .padding(horizontal = 10.dp, vertical = 12.dp))
-            }
-            Spacer(Modifier.height(8.dp))
-            if (skin == 1) {
-                Box(Modifier.fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
-                    Canvas(Modifier.fillMaxSize()) {
-                        val w = size.width
-                        val ctr = Offset(w / 2f, size.height / 2f)
-                        val r0 = w / 2f - 6f
-                        drawCircle(Neon.copy(alpha = 0.35f), r0, ctr, style = Stroke(2f))
-                        drawCircle(Accent2.copy(alpha = 0.6f), r0 * 0.92f, ctr,
-                            style = Stroke(3f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 14f))))
-                        for (i in 0 until 60) {
-                            val a = i * 6f * PI.toFloat() / 180f
-                            val r1 = r0 * 0.985f
-                            val r2 = r0 * (if (i % 5 == 0) 0.945f else 0.965f)
-                            drawLine(Neon.copy(alpha = 0.3f), ctr + Offset(cos(a) * r1, sin(a) * r1),
-                                ctr + Offset(cos(a) * r2, sin(a) * r2), 2f)
-                        }
-                        rotate(-90f, ctr) {
-                            drawArc(
-                                brush = Brush.sweepGradient(
-                                    0f to Neon.copy(alpha = 0f), progress.coerceIn(0.02f, 1f) to Neon, center = ctr
-                                ),
-                                startAngle = 0f, sweepAngle = 360f * progress, useCenter = false,
-                                topLeft = Offset(6f, 6f), size = GSize(w - 12f, size.height - 12f),
-                                style = Stroke(8f, cap = StrokeCap.Round)
-                            )
-                        }
-                        val ang = (-90f + 360f * progress) * PI.toFloat() / 180f
-                        drawCircle(Neon, 12f, ctr + Offset(cos(ang) * r0, sin(ang) * r0))
-                        drawCircle(Accent2, 8f, ctr + Offset(-r0, 0f))
-                    }
-                    Stage(mode, style, colors, playing, speed, bright, blurAmt, cover, lrc, plain, pos, hasAll, song, onFindLyrics, grant,
-                        Modifier.fillMaxSize(0.8f).clip(CircleShape).border(2.dp, Neon, CircleShape))
-                }
-                Viz(style, colors, playing, speed, bright, Modifier.fillMaxWidth().height(60.dp))
-                Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("${(song?.ext ?: "").uppercase()} · ${fmt(dur / 1000)}", color = Dim, fontFamily = Mono, fontSize = 10.sp)
-                    Text("paleta: ${EQ_NAMES[eqPreset]}", color = Dim, fontFamily = Mono, fontSize = 10.sp)
-                }
-            } else {
-                Stage(mode, style, colors, playing, speed, bright, blurAmt, cover, lrc, plain, pos, hasAll, song, onFindLyrics, grant,
-                    Modifier.fillMaxWidth().aspectRatio(1f).border(1.dp, Neon))
-                if (mode == 0 || mode == 1)
-                    Viz(style, colors, playing, speed, bright, Modifier.fillMaxWidth().height(70.dp))
-            }
-            Spacer(Modifier.height(8.dp))
-            Text(song?.title ?: "", color = Color(0xFFCCFFEE), fontFamily = Mono, fontSize = 18.sp, maxLines = 1)
-            Text(song?.artist ?: "", color = Dim, fontFamily = Mono, fontSize = 12.sp, maxLines = 1)
-            Slider(
-                value = pos.toFloat().coerceAtMost(dur.toFloat().coerceAtLeast(1f)),
-                onValueChange = { c?.seekTo(it.toLong()) },
-                valueRange = 0f..dur.toFloat().coerceAtLeast(1f),
-                colors = SliderDefaults.colors(thumbColor = Neon, activeTrackColor = Neon)
-            )
-            Text("${fmt(pos / 1000)} / ${fmt(dur / 1000)}", color = Dim, fontFamily = Mono, fontSize = 11.sp)
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically) {
-                IconBtn(4, shuffle) { c?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }
-                IconBtn(0) { c?.seekToPreviousMediaItem() }
-                IconBtn(if (playing) 2 else 1, big = true) { c?.let { if (it.isPlaying) it.pause() else it.play() } }
-                IconBtn(3) { c?.seekToNextMediaItem() }
-                IconBtn(if (repeat == 1) 6 else 5, repeat != 0) { onRepeat() }
-                IconBtn(7) { c?.let { it.stop(); it.clearMediaItems() }; onClose() }
-            }
-            Spacer(Modifier.height(if (menu) 360.dp else 16.dp))
-        }
-        if (skin == 0) CristalSkin(
+    Box(Modifier.fillMaxSize().background(Bg)) {
+        CristalSkin(
             song, playing, pos, dur, shuffle, repeat, c, cover, lrc, plain, hasAll,
             mode, style, colors, speed, bright, blurAmt, bgFx, prefs,
             onClose, onFindLyrics, grant, onRepeat, { menu = !menu }, onAddToList, onEdit,
-            {
-                val ci = lrc.indexOfLast { it.t <= pos }
-                val line = if (ci >= 0) lrc[ci].text else ""
-                shareCard(ctx, buildCard(song?.title ?: "", song?.artist ?: "", line, cover, Neon.toArgb(), Accent2.toArgb()))
-            },
             { style = (style + 1) % 9; prefs.edit().putInt("vstyle", style).apply() }
         )
         if (menu) Box(
             Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { menu = false }
         )
         if (menu) Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max = 380.dp)
-                .background(Color(0xF00B141C)).border(1.dp, Neon)
-                .verticalScroll(rememberScrollState()).padding(16.dp)
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max = 420.dp).padding(12.dp)
+                .clip(RoundedCornerShape(28.dp)).background(Color(0xEB0B141C))
+                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(28.dp))
+                .verticalScroll(rememberScrollState()).padding(18.dp)
         ) {
-            Text("skin", color = Dim, fontFamily = Mono, fontSize = 11.sp)
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("CRISTAL", "HUD", "CLÁSICO").forEachIndexed { i, n ->
-                    Chip(n, skin == i) { skin = i; prefs.edit().putInt("skin2", i).apply() }
-                }
-            }
-            Text("vista", color = Dim, fontFamily = Mono, fontSize = 11.sp)
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("VISTA", color = label, fontFamily = Mono, fontSize = 10.sp)
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("PORTADA", "LETRA+PORTADA", "SOLO LETRA", "VISUAL", "PORTADA+EFECTO").forEachIndexed { i, n ->
                     Chip(n, mode == i) { mode = i; prefs.edit().putInt("mode", i).apply() }
                 }
             }
-            Text("visualizador", color = Dim, fontFamily = Mono, fontSize = 11.sp)
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("BARRAS", "ONDAS", "CÍRCULO", "OSCILOSCOPIO", "PARTÍCULAS", "ESPEJO", "BARRAS BLANCAS", "CINTAS", "CINTAS 3D").forEachIndexed { i, n ->
-                    Chip(n, style == i) { style = i; prefs.edit().putInt("vstyle", i).apply() }
-                }
+            Text("VISUALIZADOR", color = label, fontFamily = Mono, fontSize = 10.sp)
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("BARRAS", "ONDAS", "CÍRCULO", "OSCILOSCOPIO", "PARTÍCULAS", "ESPEJO", "BARRAS BLANCAS", "CINTAS", "CINTAS 3D")
+                    .forEachIndexed { i, n ->
+                        Chip(n, style == i) { style = i; prefs.edit().putInt("vstyle", i).apply() }
+                    }
             }
             Knob("velocidad", speed, 0.3f, 3f, { speed = it }) { prefs.edit().putFloat("vspeed", speed).apply() }
             Knob("brillo", bright, 0.2f, 1f, { bright = it }) { prefs.edit().putFloat("vbright", bright).apply() }
             Knob("difuminado", blurAmt, 0f, 1f, { blurAmt = it }) { prefs.edit().putFloat("lblur", blurAmt).apply() }
-            Chip(if (bgFx) "EFECTO DE FONDO: SÍ" else "EFECTO DE FONDO: NO", bgFx) {
-                bgFx = !bgFx
-                prefs.edit().putBoolean("bgfx", bgFx).apply()
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Chip(if (bgFx) "EFECTO DE FONDO: SÍ" else "EFECTO DE FONDO: NO", bgFx) {
+                    bgFx = !bgFx
+                    prefs.edit().putBoolean("bgfx", bgFx).apply()
+                }
+                Chip("COLORES: " + EQ_NAMES[eqPreset].uppercase(), true) { onEq() }
             }
-            Text("colores: ${EQ_NAMES[eqPreset]} (toca para cambiar)", color = Neon, fontFamily = Mono, fontSize = 11.sp,
-                modifier = Modifier.clickable { onEq() }.padding(vertical = 12.dp))
             Text("DETENER REPRODUCCIÓN", color = Dim, fontFamily = Mono, fontSize = 11.sp,
-                modifier = Modifier.clickable { c?.let { it.stop(); it.clearMediaItems() }; onClose() }.padding(vertical = 12.dp))
+                modifier = Modifier.clickable { c?.let { it.stop(); it.clearMediaItems() }; onClose() }.padding(vertical = 16.dp))
         }
     }
 }

@@ -6,6 +6,7 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -240,7 +241,7 @@ fun MoodScreen(
 }
 
 @Composable
-fun SettingsScreen(carOn: Boolean, onCar: (Boolean) -> Unit, onBack: () -> Unit) {
+fun SettingsScreen(carOn: Boolean, onCar: (Boolean) -> Unit, xfade: Int, onXfade: (Int) -> Unit, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Text("◀ Ajustes", color = Neon, fontFamily = Mono, fontSize = 13.sp,
             modifier = Modifier.clickable { onBack() }.padding(vertical = 10.dp))
@@ -254,5 +255,19 @@ fun SettingsScreen(carOn: Boolean, onCar: (Boolean) -> Unit, onBack: () -> Unit)
             }
             Text(if (carOn) "ACTIVADO" else "DESACTIVADO", color = if (carOn) Neon else Dim, fontFamily = Mono, fontSize = 12.sp)
         }
+        Column(Modifier.fillMaxWidth().padding(top = 18.dp)) {
+            Text("Transición entre canciones", color = Color(0xFFCCFFEE), fontFamily = Mono, fontSize = 14.sp)
+            Text("La siguiente canción empieza unos segundos antes de que termine la actual, con fundido. " +
+                "No se aplica cuando repites una sola canción. Experimental.",
+                color = Dim, fontFamily = Mono, fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0, 3, 5, 8, 10, 12).forEach { sec ->
+                    Text(if (sec == 0) "DESACTIVADA" else "$sec s", color = if (xfade == sec) Neon else Dim,
+                        fontFamily = Mono, fontSize = 12.sp,
+                        modifier = Modifier.clickable { onXfade(sec) }.padding(horizontal = 8.dp, vertical = 12.dp))
+                }
+            }
+        }
     }
 }
+
