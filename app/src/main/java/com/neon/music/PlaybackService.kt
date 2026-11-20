@@ -46,10 +46,21 @@ class PlaybackService : MediaSessionService() {
                 onPlayerEvents(p)
             }
 
+            override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK &&
+                    oldPosition.mediaItem?.mediaId != newPosition.mediaItem?.mediaId &&
+                    oldPosition.positionMs < 30_000L
+                ) {
+                    oldPosition.mediaItem?.mediaId?.toLongOrNull()
+                        ?.let { recordSkip(getSharedPreferences("jeo", MODE_PRIVATE), it) }
+                }
+            }
+
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 val tid = mediaItem?.mediaId
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED && tid == lastTransId) return
                 lastTransId = tid
+                tid?.toLongOrNull()?.let { recordStart(getSharedPreferences("jeo", MODE_PRIVATE), it) }
                 lastCarLine = null
                 if (sleepAtEnd && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
                     player.pause()

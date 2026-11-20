@@ -263,6 +263,13 @@ fun HomeIcon(kind: Int) {
                 drawCircle(Neon, u * 0.4f, Offset(c.x + u * 0.8f, c.y + u * 0.8f), style = st)
                 drawLine(Neon, Offset(c.x + u * 1.2f, c.y + u * 0.8f), Offset(c.x + u * 1.2f, c.y - u * 0.2f), 3f, StrokeCap.Round)
             }
+            10 -> {
+                drawCircle(Neon, u * 1.2f, c, style = st)
+                val p = Path()
+                p.moveTo(c.x - u * 0.4f, c.y - u * 0.6f); p.lineTo(c.x - u * 0.4f, c.y + u * 0.6f)
+                p.lineTo(c.x + u * 0.7f, c.y); p.close()
+                drawPath(p, Neon)
+            }
             9 -> {
                 drawCircle(Neon, u * 1.2f, c, style = st)
                 drawCircle(Neon, 3f, Offset(c.x - u * 0.45f, c.y - u * 0.3f))
@@ -328,7 +335,7 @@ fun App(startAction: String? = null, onHandled: () -> Unit = {}) {
     var sort by remember { mutableStateOf(prefs.getInt("sort", 0)) }
     var tick by remember { mutableStateOf(0) }
     var full by remember { mutableStateOf(false) }
-    var screen by remember { mutableStateOf("home") }
+    var screen by remember { mutableStateOf("inicio") }
     var kind by remember { mutableStateOf("artist") }
     var selected by remember { mutableStateOf<String?>(null) }
     var playlists by remember { mutableStateOf<Map<String, List<Long>>>(loadPl(prefs)) }
@@ -449,10 +456,11 @@ fun App(startAction: String? = null, onHandled: () -> Unit = {}) {
             screen == "covers" -> screen = "toolbox"
             screen == "meta" -> { if (lyricsBack == "player") { screen = "home"; full = true } else screen = "toolbox" }
             screen == "songs" && selected != null -> { selected = null; screen = if (kind == "playlist") "playlists" else "groups" }
+            screen == "home" -> screen = "inicio"
             else -> { selected = null; screen = "home" }
         }
     }
-    BackHandler(enabled = full || screen != "home") { goBack() }
+    BackHandler(enabled = full || screen != "inicio") { goBack() }
 
     LaunchedEffect(startAction, songs.size, curId) {
         if (startAction == "addToList") {
@@ -563,7 +571,33 @@ fun App(startAction: String? = null, onHandled: () -> Unit = {}) {
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xCC070B10), Color(0xF2070B10)))))
     Column(Modifier.fillMaxSize().padding(16.dp).statusBarsPadding()) {
         Column(Modifier.weight(1f)) {
-            if (screen == "home") {
+            if (screen == "inicio") {
+                InicioScreen(
+                    shown, prefs, counts, moods, favs,
+                    onPlayList = { l, i ->
+                        controller?.let { c ->
+                            c.setMediaItems(l.map { toItem(it) }, i, 0L)
+                            c.prepare(); c.play()
+                            full = true
+                        }
+                    },
+                    onOpenArtist = { a -> kind = "artist"; selected = a; screen = "songs" },
+                    onMood = { code ->
+                        val l = songs.filter { moods[it.id] == code }.shuffled()
+                        controller?.let { c ->
+                            if (l.isNotEmpty()) {
+                                c.setMediaItems(l.map { toItem(it) }, 0, 0L)
+                                c.prepare(); c.play()
+                                full = true
+                            }
+                        }
+                    },
+                    onLibrary = { screen = "home" },
+                    onStream = { screen = "stream" }
+                )
+            } else if (screen == "stream") {
+                StreamScreen { goBack() }
+            } else if (screen == "home") {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                     Text("root@neon-music:~# biblioteca", color = Neon, fontFamily = Mono, fontSize = 12.sp,
                         modifier = Modifier.padding(vertical = 8.dp))
@@ -572,6 +606,7 @@ fun App(startAction: String? = null, onHandled: () -> Unit = {}) {
                     HomeRow(2, "Álbumes", "${shown.map { keyOf("album", it) }.distinct().size} álbumes") { kind = "album"; screen = "groups" }
                     HomeRow(3, "Carpetas", "${shown.map { keyOf("folder", it) }.distinct().size} carpetas") { kind = "folder"; screen = "groups" }
                     HomeRow(8, "Listas de reproducción", "${playlists.size} listas") { screen = "playlists" }
+                    HomeRow(10, "Streaming", "YouTube, Spotify y Deezer") { screen = "stream" }
                     HomeRow(4, "Favorita", "${shown.count { it.id.toString() in favs }} canciones") { tab = 1; selected = null; screen = "songs" }
                     HomeRow(5, "Más escuchadas", "${shown.count { (counts[it.id] ?: 0) > 0 }} canciones") { tab = 2; selected = null; screen = "songs" }
                     HomeRow(6, "Caja de herramientas", "letras, portadas y datos") { screen = "toolbox" }
