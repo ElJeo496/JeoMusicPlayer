@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.session.MediaController
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.sin
 import kotlin.random.Random
@@ -209,6 +210,9 @@ fun CristalSkin(
     var rate by remember(id) { mutableStateOf(prefs.getInt("rate_$id", 0)) }
     var queue by remember { mutableStateOf(false) }
     var sleepMenu by remember { mutableStateOf(false) }
+    var shareMenu by remember { mutableStateOf(false) }
+    var gen by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
     var favTick by remember { mutableStateOf(0) }
     val favs = prefs.getStringSet("favs", emptySet()) ?: emptySet()
     val isFav = favTick >= 0 && favs.contains(id.toString())
@@ -234,6 +238,26 @@ fun CristalSkin(
         shareCard(ctx, buildCard(song?.title ?: "", song?.artist ?: "", album, line, cover,
             Neon.toArgb(), Accent2.toArgb(), info, real, progress, pos, dur))
     }
+    val doVideo: (Long) -> Unit = { startMs ->
+        if (gen.isEmpty() && song != null) {
+            val st = minOf(startMs, maxOf(0L, dur - 15_000L))
+            val len = minOf(15_000L, dur - st).coerceAtLeast(3_000L)
+            gen = "Generando video… 0 %"
+            scope.launch {
+                val f = try {
+                    withContext(Dispatchers.Default) {
+                        renderVideo(ctx, song, cover, real, lrc, info, Neon.toArgb(), Accent2.toArgb(), st, len, dur) { pct ->
+                            gen = "Generando video… $pct %"
+                        }
+                    }
+                } catch (e: Exception) { null }
+                gen = ""
+                if (f != null) shareVideo(ctx, f)
+                else android.widget.Toast.makeText(ctx, "No se pudo generar el video en este teléfono",
+                    android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+    }
 
     Box(Modifier.fillMaxSize()) {
         val small = remember(cover) { cover?.let { Bitmap.createScaledBitmap(it, 24, 24, true) } }
@@ -258,7 +282,27 @@ fun CristalSkin(
                         onFind, onGrant, Modifier.fillMaxSize().clip(RoundedCornerShape(28.dp)))
                     Column(Modifier.align(Alignment.TopEnd).padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         GlassBtn(onEdit) { Ico(3) }
-                        GlassBtn(doShare) { Ico(4) }
+                        Box {
+                            GlassBtn({ shareMenu = true }) { Ico(4) }
+                            DropdownMenu(expanded = shareMenu, onDismissRequest = { shareMenu = false },
+                                modifier = Modifier.background(Color(0xFF0B141C))) {
+                                listOf("IMAGEN" to 0, "VIDEO 15 s · desde aquí" to 1, "VIDEO 15 s · desde el inicio" to 2,
+                                    "VIDEO 15 s · estribillo (40 %)" to 3).forEach { (t, k) ->
+                                    DropdownMenuItem(
+                                        text = { Text(t, color = Color(0xFFCCFFEE), fontFamily = Mono, fontSize = 13.sp) },
+                                        onClick = {
+                                            shareMenu = false
+                                            when (k) {
+                                                0 -> doShare()
+                                                1 -> doVideo((pos - 1500L).coerceAtLeast(0L))
+                                                2 -> doVideo(0L)
+                                                else -> doVideo((dur * 0.4f).toLong())
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -328,6 +372,17 @@ fun CristalSkin(
             }
         }
 
+        if (gen.isNotEmpty()) Box(
+            Modifier.fillMaxSize().background(Color(0xDD050A14))
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { },
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(gen, color = Neon, fontFamily = Mono, fontSize = 16.sp)
+                Text("Puede tardar unos segundos. No cierres la app.", color = Dim, fontFamily = Mono, fontSize = 11.sp,
+                    modifier = Modifier.padding(top = 8.dp))
+            }
+        }
         if (queue) Box(
             Modifier.fillMaxSize().background(Color(0xF2050A14))
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { queue = false }

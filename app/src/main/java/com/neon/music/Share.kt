@@ -17,16 +17,13 @@ import android.text.TextUtils
 import androidx.core.content.FileProvider
 import java.io.File
 import java.io.FileOutputStream
+import kotlin.math.sin
 import kotlin.random.Random
 
-fun buildCard(
-    title: String, artist: String, album: String, lyric: String, cover: Bitmap?,
-    accent: Int, accent2: Int, info: String, wave: FloatArray?, progress: Float, pos: Long, dur: Long
-): Bitmap {
+/** Capa fija de la tarjeta (espacio de diseño 1080x1920). */
+fun drawStatic(c: Canvas, title: String, artist: String, album: String, cover: Bitmap?, accent2: Int, info: String) {
     val w = 1080
     val h = 1920
-    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-    val c = Canvas(bmp)
     val p = Paint(Paint.ANTI_ALIAS_FLAG)
     p.isFilterBitmap = true
     c.drawColor(0xFF050A14.toInt())
@@ -87,13 +84,34 @@ fun buildCard(
         p.style = Paint.Style.FILL
         c.drawText(info, cx, 1285f, tp)
     }
+    tp.textAlign = Paint.Align.CENTER
+    tp.textSize = 28f
+    tp.color = 0xFF778899.toInt()
+    c.drawText("neon music · escuchando ahora", cx, 1860f, tp)
+}
 
+/** Capa que cambia en cada cuadro: onda, progreso, tiempos y letra. */
+fun drawDynamic(
+    c: Canvas, seed: Int, lyric: String, accent: Int, wave: FloatArray?, progress: Float,
+    pos: Long, dur: Long, anim: Float?, glow: Float
+) {
+    val w = 1080
+    val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    if (glow > 0f) {
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 6f
+        p.color = accent
+        p.alpha = (40 + 110 * glow).toInt()
+        c.drawRoundRect(RectF(112f, 192f, 968f, 1048f), 70f, 70f, p)
+        p.style = Paint.Style.FILL
+    }
     val n = 90
-    val src: FloatArray = wave ?: FloatArray(n) { i -> 0.3f + 0.5f * Random(title.hashCode() + i).nextFloat() }
+    val src: FloatArray = wave ?: FloatArray(n) { i -> 0.3f + 0.5f * Random(seed + i).nextFloat() }
     val bw = (w - 180f) / n
     val my = 1470f
     for (i in 0 until n) {
-        val v = src[(i * src.size / n).coerceAtMost(src.size - 1)]
+        var v = src[(i * src.size / n).coerceAtMost(src.size - 1)]
+        if (anim != null) v = (v * (1f + 0.15f * sin(anim * 4f + i * 0.45f))).coerceAtMost(1f)
         val hh = v * 75f + 4f
         p.color = if (i.toFloat() / n <= progress) accent else 0x59FFFFFF
         c.drawRect(90f + i * bw + bw * 0.2f, my - hh, 90f + i * bw + bw * 0.8f, my + hh, p)
@@ -102,6 +120,8 @@ fun buildCard(
     val px = 90f + progress * (w - 180f)
     c.drawRect(px - 2f, my - 92f, px + 2f, my + 92f, p)
 
+    val tp = TextPaint(Paint.ANTI_ALIAS_FLAG)
+    tp.typeface = Typeface.MONOSPACE
     tp.color = 0xB3FFFFFF.toInt()
     tp.textSize = 30f
     tp.textAlign = Paint.Align.LEFT
@@ -123,10 +143,16 @@ fun buildCard(
         sl.draw(c)
         c.restore()
     }
-    tp.textAlign = Paint.Align.CENTER
-    tp.textSize = 28f
-    tp.color = 0xFF778899.toInt()
-    c.drawText("neon music · escuchando ahora", cx, 1860f, tp)
+}
+
+fun buildCard(
+    title: String, artist: String, album: String, lyric: String, cover: Bitmap?,
+    accent: Int, accent2: Int, info: String, wave: FloatArray?, progress: Float, pos: Long, dur: Long
+): Bitmap {
+    val bmp = Bitmap.createBitmap(1080, 1920, Bitmap.Config.ARGB_8888)
+    val c = Canvas(bmp)
+    drawStatic(c, title, artist, album, cover, accent2, info)
+    drawDynamic(c, title.hashCode(), lyric, accent, wave, progress, pos, dur, null, 0f)
     return bmp
 }
 
@@ -141,4 +167,13 @@ fun shareCard(ctx: Context, bmp: Bitmap) {
     send.putExtra(Intent.EXTRA_STREAM, uri)
     send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     ctx.startActivity(Intent.createChooser(send, "Compartir lo que escucho"))
+}
+
+fun shareVideo(ctx: Context, f: File) {
+    val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", f)
+    val send = Intent(Intent.ACTION_SEND)
+    send.type = "video/mp4"
+    send.putExtra(Intent.EXTRA_STREAM, uri)
+    send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    ctx.startActivity(Intent.createChooser(send, "Compartir video"))
 }
