@@ -1,6 +1,15 @@
 package com.neon.music
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.audiofx.BassBoost
+import android.media.audiofx.Equalizer
+import android.media.audiofx.LoudnessEnhancer
+import android.media.audiofx.Virtualizer
+import android.media.audiofx.Visualizer
+import kotlin.math.log10
+import kotlin.math.sqrt
 import android.graphics.Bitmap
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -31,6 +40,8 @@ class PlaybackService : MediaSessionService() {
     private var ghost: ExoPlayer? = null
     private var fading = false
     private var fadeJob: Job? = null
+    private var exo: ExoPlayer? = null
+    private var viz: Visualizer? = null
     private var sleepAtEnd = false
 
     override fun onCreate() {
@@ -44,6 +55,12 @@ class PlaybackService : MediaSessionService() {
         player.addListener(object : Player.Listener {
             override fun onEvents(p: Player, events: Player.Events) {
                 onPlayerEvents(p)
+            }
+
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                releaseViz()
+                setupFx()
+                ensureViz()
             }
 
             override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
@@ -75,6 +92,9 @@ class PlaybackService : MediaSessionService() {
             }
         })
         session = MediaSession.Builder(this, player).build()
+        exo = player
+        setupFx()
+        ensureViz()
     }
 
     private fun state(p: Player): WState {
@@ -125,6 +145,116 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    private fun releaseFx() {
+        try { Fx.eq?.release() } catch (e: Exception) { }
+        try { Fx.bass?.release() } catch (e: Exception) { }
+        try { Fx.virt?.release() } catch (e: Exception) { }
+        try { Fx.loud?.release() } catch (e: Exception) { }
+        Fx.eq = null
+        Fx.bass = null
+        Fx.virt = null
+        Fx.loud = null
+        FxInfo.ready = false
+        FxInfo.bands = 0
+    }
+
+    private fun setupFx() {
+        releaseFx()
+        val sid = exo?.audioSessionId ?: return
+        if (sid == C.AUDIO_SESSION_ID_UNSET) return
+        val sp = getSharedPreferences("jeo", MODE_PRIVATE)
+        try {
+            val e = Equalizer(0, sid)
+            Fx.eq = e
+            val n = e.numberOfBands.toInt()
+            FxInfo.min = e.bandLevelRange[0].toInt()
+            FxInfo.max = e.bandLevelRange[1].toInt()
+            FxInfo.centers = IntArray(n) { b -> e.getCenterFreq(b.toShort()) / 1000 }
+            val lv = (sp.getString("eq_levels", "") ?: "").split(",").mapNotNull { it.toIntOrNull() }
+            for (b in 0 until n) {
+                e.setBandLevel(b.toShort(), (lv.getOrNull(b) ?: 0).coerceIn(FxInfo.min, FxInfo.max).toShort())
+            }
+            e.setEnabled(sp.getBoolean("eq_on", false))
+            FxInfo.bands = n
+            FxInfo.ready = true
+        } catch (e: Exception) { }
+        try {
+            val b = BassBoost(0, sid)
+            Fx.bass = b
+            val v = sp.getInt("bass", 0)
+            b.setStrength(v.toShort())
+            b.setEnabled(v > 0)
+        } catch (e: Exception) { }
+        try {
+            val vt = Virtualizer(0, sid)
+            Fx.virt = vt
+            val v = sp.getInt("virt", 0)
+            vt.setStrength(v.toShort())
+            vt.setEnabled(v > 0)
+        } catch (e: Exception) { }
+        try {
+            val l = LoudnessEnhancer(sid)
+            Fx.loud = l
+            val v = sp.getInt("loud", 0)
+            l.setTargetGain(v)
+            l.setEnabled(v > 0)
+        } catch (e: Exception) { }
+    }
+
+    private fun releaseViz() {
+        try { viz?.setEnabled(false) } catch (e: Exception) { }
+        try { viz?.release() } catch (e: Exception) { }
+        viz = null
+    }
+
+    private fun ensureViz() {
+        val want = getSharedPreferences("jeo", MODE_PRIVATE).getBoolean("realviz", false)
+        val ok = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (!want || !ok) {
+            releaseViz()
+            return
+        }
+        if (viz != null) return
+        val sid = exo?.audioSessionId ?: return
+        if (sid == C.AUDIO_SESSION_ID_UNSET) return
+        try {
+            val v = Visualizer(sid)
+            v.setCaptureSize(1024)
+            v.setDataCaptureListener(object : Visualizer.OnDataCaptureListener {
+                override fun onWaveFormDataCapture(vz: Visualizer?, waveform: ByteArray?, samplingRate: Int) { }
+                override fun onFftDataCapture(vz: Visualizer?, fft: ByteArray?, samplingRate: Int) {
+                    if (fft != null) processFft(fft)
+                }
+            }, Visualizer.getMaxCaptureRate() / 2, false, true)
+            v.setEnabled(true)
+            viz = v
+        } catch (e: Exception) {
+            viz = null
+        }
+    }
+
+    private fun processFft(fft: ByteArray) {
+        val n = fft.size / 2
+        if (n < 8) return
+        val out = AudioViz.bands.copyOf()
+        val top = n * 0.75
+        for (b in 0 until 32) {
+            val lo = Math.pow(top, b / 32.0).toInt().coerceAtLeast(1)
+            val hi = Math.pow(top, (b + 1) / 32.0).toInt().coerceAtLeast(lo + 1).coerceAtMost(n - 1)
+            var m = 0f
+            for (k in lo..hi) {
+                val re = fft[2 * k].toInt()
+                val im = fft[2 * k + 1].toInt()
+                val mag = sqrt((re * re + im * im).toFloat())
+                if (mag > m) m = mag
+            }
+            val v = (20f * log10(m + 1f) / 42f).coerceIn(0f, 1f)
+            out[b] = maxOf(v, out[b] * 0.82f)
+        }
+        AudioViz.bands = out
+        AudioViz.stamp = System.currentTimeMillis()
+    }
+
     private fun maybeCrossfade(p: Player) {
         val secs = getSharedPreferences("jeo", MODE_PRIVATE).getInt("xfade", 0)
         if (secs <= 0 || fading || !p.isPlaying || sleepAtEnd) return
@@ -141,6 +271,7 @@ class PlaybackService : MediaSessionService() {
         val pos = p.currentPosition
         fading = true
         val g = ExoPlayer.Builder(this).build()
+        exo?.let { g.audioSessionId = it.audioSessionId }
         ghost = g
         g.setMediaItem(item, pos)
         g.volume = 1f
@@ -187,6 +318,7 @@ class PlaybackService : MediaSessionService() {
             "jeo.PLAYPAUSE" -> if (p != null) { if (p.isPlaying) p.pause() else p.play() }
             "jeo.NEXT" -> p?.seekToNextMediaItem()
             "jeo.PREV" -> p?.seekToPreviousMediaItem()
+            "jeo.VIZ" -> ensureViz()
             "jeo.SLEEP" -> {
                 val min = intent?.getIntExtra("min", 0) ?: 0
                 val sp = getSharedPreferences("jeo", MODE_PRIVATE)
@@ -231,6 +363,8 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        releaseViz()
+        releaseFx()
         ghost?.release()
         ghost = null
         main.cancel()

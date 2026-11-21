@@ -6,6 +6,7 @@ import android.content.ContentUris
 import android.content.Context
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
@@ -263,6 +264,11 @@ fun HomeIcon(kind: Int) {
                 drawCircle(Neon, u * 0.4f, Offset(c.x + u * 0.8f, c.y + u * 0.8f), style = st)
                 drawLine(Neon, Offset(c.x + u * 1.2f, c.y + u * 0.8f), Offset(c.x + u * 1.2f, c.y - u * 0.2f), 3f, StrokeCap.Round)
             }
+            11 -> {
+                drawLine(Neon, Offset(c.x - u * 0.9f, c.y + u), Offset(c.x - u * 0.9f, c.y - u * 0.2f), 5f, StrokeCap.Round)
+                drawLine(Neon, Offset(c.x, c.y + u), Offset(c.x, c.y - u * 1.1f), 5f, StrokeCap.Round)
+                drawLine(Neon, Offset(c.x + u * 0.9f, c.y + u), Offset(c.x + u * 0.9f, c.y + u * 0.2f), 5f, StrokeCap.Round)
+            }
             10 -> {
                 drawCircle(Neon, u * 1.2f, c, style = st)
                 val p = Path()
@@ -432,6 +438,32 @@ fun App(startAction: String? = null, onHandled: () -> Unit = {}) {
         }
     }
 
+    var realViz by remember { mutableStateOf(prefs.getBoolean("realviz", false)) }
+    val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) {
+            realViz = true
+            prefs.edit().putBoolean("realviz", true).apply()
+            ctx.startService(Intent(ctx, PlaybackService::class.java).setAction("jeo.VIZ"))
+        } else {
+            android.widget.Toast.makeText(ctx, "Sin ese permiso no se puede usar el audio real",
+                android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+    val setRealViz: (Boolean) -> Unit = { on ->
+        if (on) {
+            if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                realViz = true
+                prefs.edit().putBoolean("realviz", true).apply()
+                ctx.startService(Intent(ctx, PlaybackService::class.java).setAction("jeo.VIZ"))
+            } else {
+                micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        } else {
+            realViz = false
+            prefs.edit().putBoolean("realviz", false).apply()
+            ctx.startService(Intent(ctx, PlaybackService::class.java).setAction("jeo.VIZ"))
+        }
+    }
     val exts = songs.map { it.ext }.filter { it.isNotEmpty() }.distinct().sorted()
     val shown = songs.filter { it.ext !in hidden && it.sec >= 30 && (activeMood.isEmpty() || moods[it.id] == activeMood) }
     val counts = remember(songs, tick) { songs.associate { it.id to prefs.getInt("p${it.id}", 0) } }
@@ -455,6 +487,7 @@ fun App(startAction: String? = null, onHandled: () -> Unit = {}) {
             screen == "lyrics" -> { if (lyricsBack == "player") { screen = "home"; full = true } else screen = "toolbox" }
             screen == "covers" -> screen = "toolbox"
             screen == "meta" -> { if (lyricsBack == "player") { screen = "home"; full = true } else screen = "toolbox" }
+            screen == "equalizer" -> { screen = "home"; if (lyricsBack == "player") full = true }
             screen == "songs" && selected != null -> { selected = null; screen = if (kind == "playlist") "playlists" else "groups" }
             screen == "home" -> screen = "inicio"
             else -> { selected = null; screen = "home" }
@@ -564,7 +597,8 @@ fun App(startAction: String? = null, onHandled: () -> Unit = {}) {
             { eqPreset = (eqPreset + 1) % EQ_PRESETS.size; prefs.edit().putInt("pal", eqPreset).apply() },
             prefs, { full = false }, { lyricsBack = "player"; full = false; screen = "lyrics" }, cycleRep,
             { addTarget = songs.find { it.id.toString() == curId } },
-            { lyricsBack = "player"; full = false; screen = "meta" })
+            { lyricsBack = "player"; full = false; screen = "meta" },
+            { lyricsBack = "player"; full = false; screen = "equalizer" })
     } else {
     Box(Modifier.fillMaxSize().background(Bg)) {
     if (bc != null) Image(bc.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = 0.4f)
@@ -597,6 +631,8 @@ fun App(startAction: String? = null, onHandled: () -> Unit = {}) {
                 )
             } else if (screen == "stream") {
                 StreamScreen { goBack() }
+            } else if (screen == "equalizer") {
+                EqualizerScreen(prefs) { goBack() }
             } else if (screen == "home") {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                     Text("root@neon-music:~# biblioteca", color = Neon, fontFamily = Mono, fontSize = 12.sp,
@@ -607,6 +643,7 @@ fun App(startAction: String? = null, onHandled: () -> Unit = {}) {
                     HomeRow(3, "Carpetas", "${shown.map { keyOf("folder", it) }.distinct().size} carpetas") { kind = "folder"; screen = "groups" }
                     HomeRow(8, "Listas de reproducción", "${playlists.size} listas") { screen = "playlists" }
                     HomeRow(10, "Streaming", "YouTube, Spotify y Deezer") { screen = "stream" }
+                    HomeRow(11, "Ecualizador", "graves, agudos y efectos de sonido") { lyricsBack = "home"; screen = "equalizer" }
                     HomeRow(4, "Favorita", "${shown.count { it.id.toString() in favs }} canciones") { tab = 1; selected = null; screen = "songs" }
                     HomeRow(5, "Más escuchadas", "${shown.count { (counts[it.id] ?: 0) > 0 }} canciones") { tab = 2; selected = null; screen = "songs" }
                     HomeRow(6, "Caja de herramientas", "letras, portadas y datos") { screen = "toolbox" }
@@ -669,7 +706,8 @@ fun App(startAction: String? = null, onHandled: () -> Unit = {}) {
                 )
             } else if (screen == "settings") {
                 SettingsScreen(carOn, { carOn = it; prefs.edit().putBoolean("carlyrics", it).apply() },
-                    xfade, { xfade = it; prefs.edit().putInt("xfade", it).apply() }, { goBack() })
+                    xfade, { xfade = it; prefs.edit().putInt("xfade", it).apply() },
+                    realViz, setRealViz, { goBack() })
             } else if (screen == "toolbox") {
                 ToolboxHome({ goBack() }, { lyricsBack = "toolbox"; screen = "lyrics" }, { screen = "covers" }, { lyricsBack = "toolbox"; screen = "meta" })
             } else if (screen == "lyrics") {

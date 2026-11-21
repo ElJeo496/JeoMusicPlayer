@@ -241,7 +241,10 @@ fun MoodScreen(
 }
 
 @Composable
-fun SettingsScreen(carOn: Boolean, onCar: (Boolean) -> Unit, xfade: Int, onXfade: (Int) -> Unit, onBack: () -> Unit) {
+fun SettingsScreen(
+    carOn: Boolean, onCar: (Boolean) -> Unit, xfade: Int, onXfade: (Int) -> Unit,
+    realViz: Boolean, onRealViz: (Boolean) -> Unit, onBack: () -> Unit
+) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Text("◀ Ajustes", color = Neon, fontFamily = Mono, fontSize = 13.sp,
             modifier = Modifier.clickable { onBack() }.padding(vertical = 10.dp))
@@ -254,6 +257,16 @@ fun SettingsScreen(carOn: Boolean, onCar: (Boolean) -> Unit, xfade: Int, onXfade
                     color = Dim, fontFamily = Mono, fontSize = 10.sp)
             }
             Text(if (carOn) "ACTIVADO" else "DESACTIVADO", color = if (carOn) Neon else Dim, fontFamily = Mono, fontSize = 12.sp)
+        }
+        Row(Modifier.fillMaxWidth().clickable { onRealViz(!realViz) }.padding(vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                Text("Visualizador con el audio real", color = Color(0xFFCCFFEE), fontFamily = Mono, fontSize = 14.sp)
+                Text("Los efectos visuales se mueven con el sonido que sale de la app. Android exige el permiso de " +
+                    "micrófono para leer ese audio, pero la app no graba la voz ni guarda nada.",
+                    color = Dim, fontFamily = Mono, fontSize = 10.sp)
+            }
+            Text(if (realViz) "ACTIVADO" else "DESACTIVADO", color = if (realViz) Neon else Dim, fontFamily = Mono, fontSize = 12.sp)
         }
         Column(Modifier.fillMaxWidth().padding(top = 18.dp)) {
             Text("Transición entre canciones", color = Color(0xFFCCFFEE), fontFamily = Mono, fontSize = 14.sp)

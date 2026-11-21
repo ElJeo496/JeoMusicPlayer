@@ -108,8 +108,10 @@ fun colorAt(c: List<Color>, f: Float): Color {
     return androidx.compose.ui.graphics.lerp(c[i], c[i + 1], x - i)
 }
 
-fun amp(i: Int, t: Float): Float =
-    (0.5f + 0.5f * sin(t * (2f + (i % 5) * 0.7f) + i * 1.3f)) * (0.55f + 0.45f * sin(t * 0.9f + i * 0.37f))
+fun amp(i: Int, t: Float): Float {
+    if (AudioViz.fresh()) return AudioViz.band(i, AudioViz.n)
+    return (0.5f + 0.5f * sin(t * (2f + (i % 5) * 0.7f) + i * 1.3f)) * (0.55f + 0.45f * sin(t * 0.9f + i * 0.37f))
+}
 
 @Composable
 fun Viz(style: Int, colors: List<Color>, playing: Boolean, speed: Float, bright: Float, modifier: Modifier) {
@@ -125,6 +127,7 @@ fun Viz(style: Int, colors: List<Color>, playing: Boolean, speed: Float, bright:
     val k = if (playing) 1f else 0.08f
     Canvas(modifier) {
         val w = size.width; val h = size.height; val mid = h / 2f
+        AudioViz.n = when (style) { 0 -> 32; 1 -> 3; 2 -> 48; 5 -> 41; 6 -> 71; 7 -> 7; 8 -> 3; else -> 40 }
         when (style) {
             0 -> {
                 val n = 32; val bw = w / n
@@ -356,7 +359,7 @@ fun NowPlaying(
     song: Song?, playing: Boolean, pos: Long, dur: Long, shuffle: Boolean, repeat: Int,
     c: MediaController?, eqPreset: Int, onEq: () -> Unit, prefs: SharedPreferences,
     onClose: () -> Unit, onFindLyrics: () -> Unit, onRepeat: () -> Unit,
-    onAddToList: () -> Unit, onEdit: () -> Unit
+    onAddToList: () -> Unit, onEdit: () -> Unit, onEqualizer: () -> Unit
 ) {
     val ctx = LocalContext.current
     val colors = EQ_PRESETS[eqPreset]
@@ -426,6 +429,7 @@ fun NowPlaying(
                     prefs.edit().putBoolean("bgfx", bgFx).apply()
                 }
                 Chip("COLORES: " + EQ_NAMES[eqPreset].uppercase(), true) { onEq() }
+                Chip("ECUALIZADOR ›", false) { onEqualizer() }
             }
             Text("DETENER REPRODUCCIÓN", color = Dim, fontFamily = Mono, fontSize = 11.sp,
                 modifier = Modifier.clickable { c?.let { it.stop(); it.clearMediaItems() }; onClose() }.padding(vertical = 16.dp))
