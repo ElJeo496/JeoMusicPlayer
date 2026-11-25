@@ -400,7 +400,7 @@ fun NowPlaying(
             Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { menu = false }
         )
         if (menu) Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max = 420.dp).padding(12.dp)
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max = 460.dp).padding(12.dp)
                 .clip(RoundedCornerShape(28.dp)).background(Color(0xEB0B141C))
                 .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(28.dp))
                 .verticalScroll(rememberScrollState()).padding(18.dp)
@@ -431,6 +431,8 @@ fun NowPlaying(
                 Chip("COLORES: " + EQ_NAMES[eqPreset].uppercase(), true) { onEq() }
                 Chip("ECUALIZADOR ›", false) { onEqualizer() }
             }
+            Text("ECUALIZADOR", color = label, fontFamily = Mono, fontSize = 10.sp, modifier = Modifier.padding(top = 14.dp))
+            EqControls(prefs)
             Text("DETENER REPRODUCCIÓN", color = Dim, fontFamily = Mono, fontSize = 11.sp,
                 modifier = Modifier.clickable { c?.let { it.stop(); it.clearMediaItems() }; onClose() }.padding(vertical = 16.dp))
         }

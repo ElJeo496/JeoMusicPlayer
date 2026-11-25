@@ -40,7 +40,10 @@ import java.net.URL
 import java.net.URLEncoder
 import kotlin.math.abs
 
-data class LrcHit(val track: String, val artist: String, val album: String, val dur: Int, val synced: String?, val plain: String?)
+data class LrcHit(
+    val track: String, val artist: String, val album: String, val dur: Int, val synced: String?, val plain: String?,
+    val source: String = "LRCLIB"
+)
 
 private fun JSONObject.str(k: String): String? = if (isNull(k)) null else getString(k)
 
@@ -69,6 +72,57 @@ suspend fun searchLrclib(track: String, artist: String): List<LrcHit> = withCont
     } finally {
         c.disconnect()
     }
+}
+
+private fun encPath(s: String): String = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+
+private fun httpGetRef(u: String, referer: String): String {
+    val c = URL(u).openConnection() as HttpURLConnection
+    try {
+        c.connectTimeout = 10000
+        c.readTimeout = 15000
+        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36")
+        c.setRequestProperty("Referer", referer)
+        if (c.responseCode != 200) throw RuntimeException("HTTP " + c.responseCode)
+        return c.inputStream.bufferedReader().use { it.readText() }
+    } finally {
+        c.disconnect()
+    }
+}
+
+/** Busca letras en varias fuentes: LRCLIB, LYRICS.OVH y NETEASE (no oficial). */
+suspend fun searchLyricsAll(track: String, artist: String): List<LrcHit> = withContext(Dispatchers.IO) {
+    val out = ArrayList<LrcHit>()
+    try { out.addAll(searchLrclib(track, artist)) } catch (e: Exception) { }
+    if (artist.isNotBlank()) {
+        try {
+            val j = JSONObject(httpGetRef("https://api.lyrics.ovh/v1/" + encPath(artist) + "/" + encPath(track), "https://lyrics.ovh"))
+            val l = j.str("lyrics")
+            if (!l.isNullOrBlank()) out.add(LrcHit(track, artist, "", 0, null, l.trim(), "LYRICS.OVH"))
+        } catch (e: Exception) { }
+    }
+    try {
+        val q = URLEncoder.encode((artist + " " + track).trim(), "UTF-8")
+        val songs = JSONObject(httpGetRef("https://music.163.com/api/search/get/web?s=$q&type=1&offset=0&limit=5", "https://music.163.com"))
+            .getJSONObject("result").getJSONArray("songs")
+        for (i in 0 until minOf(songs.length(), 5)) {
+            val o = songs.getJSONObject(i)
+            val id = o.getLong("id")
+            val lyr = try {
+                JSONObject(httpGetRef("https://music.163.com/api/song/lyric?id=$id&lv=1&kv=1&tv=-1", "https://music.163.com"))
+                    .optJSONObject("lrc")?.str("lyric")
+            } catch (e: Exception) { null }
+            if (!lyr.isNullOrBlank()) {
+                val ar = o.optJSONArray("artists")
+                val an = if (ar != null && ar.length() > 0) ar.getJSONObject(0).optString("name") else ""
+                val al = o.optJSONObject("album")?.optString("name") ?: ""
+                val timed = lyr.contains("[0")
+                out.add(LrcHit(o.optString("name"), an, al, (o.optLong("duration") / 1000).toInt(),
+                    if (timed) lyr else null, if (timed) null else lyr, "NETEASE"))
+            }
+        }
+    } catch (e: Exception) { }
+    out
 }
 
 @Composable
@@ -115,7 +169,7 @@ fun LyricsTool(songs: List<Song>, current: Song?, onBack: () -> Unit) {
             scope.launch {
                 try {
                     val t = target
-                    val r = searchLrclib(title.trim(), artist.trim())
+                    val r = searchLyricsAll(title.trim(), artist.trim())
                     hits = if (t != null) r.sortedBy { abs(it.dur - t.sec) } else r
                     status = if (r.isEmpty()) "sin resultados; prueba con otro título o artista"
                              else "${r.size} resultados: toca uno para guardarlo"
@@ -186,7 +240,7 @@ fun LyricsTool(songs: List<Song>, current: Song?, onBack: () -> Unit) {
                     val match = t != null && abs(h.dur - t.sec) <= 3
                     Column(Modifier.fillMaxWidth().clickable { save(h) }.padding(vertical = 10.dp)) {
                         Text(h.track + " — " + h.artist, color = Color(0xFFCCFFEE), fontFamily = Mono, fontSize = 13.sp, maxLines = 1)
-                        Text(h.album + " · " + fmt(h.dur.toLong()) + " · " + (if (h.synced != null) "SINCRONIZADA" else "SOLO TEXTO") +
+                        Text(h.source + " · " + h.album + " · " + fmt(h.dur.toLong()) + " · " + (if (h.synced != null) "SINCRONIZADA" else "SOLO TEXTO") +
                             (if (match) " · DURACIÓN COINCIDE" else ""),
                             color = if (match) Neon else Dim, fontFamily = Mono, fontSize = 10.sp)
                     }
@@ -286,6 +340,7 @@ fun CoverTool(songs: List<Song>, current: Song?, onBack: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var picker by remember { mutableStateOf(false) }
     var filter by remember { mutableStateOf("") }
+    var embed by remember { mutableStateOf(ctx.getSharedPreferences("jeo", Context.MODE_PRIVATE).getBoolean("embed_tags", false)) }
 
     val search: () -> Unit = {
         if (title.isNotBlank() && !busy) {
@@ -323,7 +378,14 @@ fun CoverTool(songs: List<Song>, current: Song?, onBack: () -> Unit) {
                 val bytes = withContext(Dispatchers.IO) { httpBytes(h.full) }
                 withContext(Dispatchers.IO) { coverFile(ctx, t.id).writeBytes(bytes) }
                 CoverState.ver++
-                status = "✓ portada guardada para " + t.title
+                if (embed) {
+                    status = "escribiendo en el archivo…"
+                    val err = withContext(Dispatchers.IO) { TagWriter.write(ctx, t, null, null, null, null, bytes) }
+                    status = if (err == null) "✓ portada guardada en la app y en el archivo (con copia de respaldo)"
+                             else "Portada guardada en la app. Archivo: " + err
+                } else {
+                    status = "✓ portada guardada para " + t.title
+                }
             } catch (e: Exception) {
                 status = "no se pudo guardar: " + (e.message ?: "")
             }
@@ -360,6 +422,12 @@ fun CoverTool(songs: List<Song>, current: Song?, onBack: () -> Unit) {
                         }
                     }.padding(vertical = 12.dp, horizontal = 4.dp))
             }
+            Text(if (embed) "ESCRIBIR TAMBIÉN EN EL ARCHIVO: SÍ" else "ESCRIBIR TAMBIÉN EN EL ARCHIVO: NO",
+                color = if (embed) Neon else Dim, fontFamily = Mono, fontSize = 11.sp,
+                modifier = Modifier.clickable {
+                    embed = !embed
+                    ctx.getSharedPreferences("jeo", Context.MODE_PRIVATE).edit().putBoolean("embed_tags", embed).apply()
+                }.padding(vertical = 8.dp, horizontal = 4.dp))
             NeonField(title, { title = it }, "título", Modifier.fillMaxWidth())
             Spacer(Modifier.height(8.dp))
             NeonField(artist, { artist = it }, "artista (opcional)", Modifier.fillMaxWidth())
@@ -425,6 +493,9 @@ fun MetaTool(
     songs: List<Song>, current: Song?, edited: Set<Long>,
     onSave: (Long, Map<String, String>?) -> Unit, onBack: () -> Unit
 ) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var embed by remember { mutableStateOf(ctx.getSharedPreferences("jeo", Context.MODE_PRIVATE).getBoolean("embed_tags", false)) }
     var targetId by remember { mutableStateOf(current?.id) }
     val target = songs.find { it.id == targetId }
     var t by remember { mutableStateOf("") }
@@ -472,12 +543,29 @@ fun MetaTool(
                 NeonField(al, { al = it }, "álbum", Modifier.fillMaxWidth())
                 Spacer(Modifier.height(8.dp))
                 NeonField(y, { y = it }, "año", Modifier.fillMaxWidth())
+                Text(if (embed) "ESCRIBIR TAMBIÉN EN EL ARCHIVO: SÍ" else "ESCRIBIR TAMBIÉN EN EL ARCHIVO: NO",
+                    color = if (embed) Neon else Dim, fontFamily = Mono, fontSize = 11.sp,
+                    modifier = Modifier.clickable {
+                        embed = !embed
+                        ctx.getSharedPreferences("jeo", Context.MODE_PRIVATE).edit().putBoolean("embed_tags", embed).apply()
+                    }.padding(vertical = 12.dp, horizontal = 4.dp))
                 Text("GUARDAR CAMBIOS", color = Neon, fontFamily = Mono, fontSize = 13.sp,
                     modifier = Modifier.clickable {
                         val tg = target
                         if (tg != null) {
                             onSave(tg.id, mapOf("t" to t.trim(), "a" to a.trim(), "al" to al.trim(), "y" to y.trim()))
-                            status = "✓ guardado"
+                            if (embed) {
+                                status = "escribiendo en el archivo…"
+                                scope.launch {
+                                    val err = withContext(Dispatchers.IO) {
+                                        TagWriter.write(ctx, tg, t.trim(), a.trim(), al.trim(), y.trim(), null)
+                                    }
+                                    status = if (err == null) "✓ guardado en la app y en el archivo (con copia de respaldo)"
+                                             else "Guardado en la app. Archivo: " + err
+                                }
+                            } else {
+                                status = "✓ guardado"
+                            }
                         } else status = "elige una canción primero"
                     }.padding(vertical = 16.dp, horizontal = 4.dp))
                 if (target != null && target.id in edited) Text("RESTAURAR LOS DATOS ORIGINALES", color = Dim,

@@ -59,6 +59,7 @@ val EQ_PRESETS_DB = listOf(
     "POP" to floatArrayOf(-1f, 2f, 4f, 2f, -1f),
     "JAZZ" to floatArrayOf(3f, 2f, -2f, 2f, 4f),
     "GRAVES+" to floatArrayOf(6f, 4f, 0f, -1f, -1f),
+    "BAJOS++" to floatArrayOf(9f, 7f, 1f, -1f, -1f),
     "VOCES" to floatArrayOf(-2f, 0f, 4f, 3f, 0f),
     "ELECTRÓNICA" to floatArrayOf(4f, 3f, 0f, 2f, 4f),
     "CLÁSICA" to floatArrayOf(4f, 3f, -1f, 3f, 3f)
@@ -77,7 +78,7 @@ fun presetLevels(arr: FloatArray, bands: Int, min: Int, max: Int): List<Int> =
 private fun hzLabel(hz: Int): String = if (hz >= 1000) "%.1f kHz".format(hz / 1000f) else "$hz Hz"
 
 @Composable
-fun EqualizerScreen(prefs: SharedPreferences, onBack: () -> Unit) {
+fun EqControls(prefs: SharedPreferences) {
     var tick by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) {
         while (!FxInfo.ready) {
@@ -96,11 +97,15 @@ fun EqualizerScreen(prefs: SharedPreferences, onBack: () -> Unit) {
     var virt by remember { mutableStateOf(prefs.getInt("virt", 0)) }
     var loud by remember { mutableStateOf(prefs.getInt("loud", 0)) }
 
+    fun lift(b: Int): Int = if (FxInfo.centers.getOrElse(b) { 99999 } <= 250) (bass * 0.8f).toInt() else 0
+
     fun applyEq() {
         Fx.eq?.let { e ->
             try {
                 e.setEnabled(on)
-                for (b in 0 until minOf(bands, levels.size)) e.setBandLevel(b.toShort(), levels[b].toShort())
+                for (b in 0 until minOf(bands, levels.size)) {
+                    e.setBandLevel(b.toShort(), (levels[b] + lift(b)).coerceIn(FxInfo.min, FxInfo.max).toShort())
+                }
             } catch (x: Exception) { }
         }
         prefs.edit().putString("eq_levels", levels.joinToString(",")).putBoolean("eq_on", on)
@@ -111,12 +116,11 @@ fun EqualizerScreen(prefs: SharedPreferences, onBack: () -> Unit) {
         try { Fx.virt?.let { it.setStrength(virt.toShort()); it.setEnabled(virt > 0) } } catch (x: Exception) { }
         try { Fx.loud?.let { it.setTargetGain(loud); it.setEnabled(loud > 0) } } catch (x: Exception) { }
         prefs.edit().putInt("bass", bass).putInt("virt", virt).putInt("loud", loud).apply()
+        applyEq()
     }
     val sc = SliderDefaults.colors(thumbColor = Neon, activeTrackColor = Neon)
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Text("◀ Ecualizador", color = Neon, fontFamily = Mono, fontSize = 13.sp,
-            modifier = Modifier.clickable { onBack() }.padding(vertical = 10.dp))
+    Column(Modifier.fillMaxWidth()) {
         if (bands == 0) {
             Text("El ecualizador se activa cuando suena una canción. Reproduce una y vuelve aquí.",
                 color = Dim, fontFamily = Mono, fontSize = 12.sp, modifier = Modifier.padding(vertical = 12.dp))
@@ -130,7 +134,8 @@ fun EqualizerScreen(prefs: SharedPreferences, onBack: () -> Unit) {
                         levels = presetLevels(arr, bands, FxInfo.min, FxInfo.max)
                         preset = name
                         on = true
-                        applyEq()
+                        if (name == "BAJOS++" && bass < 800) bass = 800
+                        applyOther()
                     }
                 }
             }
@@ -158,8 +163,8 @@ fun EqualizerScreen(prefs: SharedPreferences, onBack: () -> Unit) {
                 }
             }
         }
-        Text("EFECTOS", color = Dim, fontFamily = Mono, fontSize = 10.sp, modifier = Modifier.padding(top = 20.dp))
-        Text("Refuerzo de graves", color = Color(0xFFCCFFEE), fontFamily = Mono, fontSize = 12.sp,
+        Text("EFECTOS", color = Dim, fontFamily = Mono, fontSize = 10.sp, modifier = Modifier.padding(top = 16.dp))
+        Text("Acentuar bajos (graves potentes)", color = Color(0xFFCCFFEE), fontFamily = Mono, fontSize = 12.sp,
             modifier = Modifier.padding(top = 8.dp))
         Slider(value = bass.toFloat(), onValueChange = { bass = it.toInt(); applyOther() },
             valueRange = 0f..1000f, colors = sc)
@@ -169,8 +174,18 @@ fun EqualizerScreen(prefs: SharedPreferences, onBack: () -> Unit) {
         Text("Volumen extra", color = Color(0xFFCCFFEE), fontFamily = Mono, fontSize = 12.sp)
         Slider(value = loud.toFloat(), onValueChange = { loud = it.toInt(); applyOther() },
             valueRange = 0f..1500f, colors = sc)
-        Text("Algunos teléfonos no admiten graves, envolvente o volumen extra; en ese caso el control no tiene efecto. " +
-            "El ecualizador actúa sobre la música de la app (no sobre YouTube, Spotify o Deezer del apartado de streaming).",
-            color = Dim, fontFamily = Mono, fontSize = 10.sp, modifier = Modifier.padding(vertical = 16.dp))
+        Text("Acentuar bajos usa el refuerzo de graves del teléfono y además sube las bandas más graves. " +
+            "Algunos teléfonos no admiten graves, envolvente o volumen extra. El ecualizador actúa sobre la música de la app, " +
+            "no sobre el apartado de streaming.", color = Dim, fontFamily = Mono, fontSize = 10.sp,
+            modifier = Modifier.padding(vertical = 12.dp))
+    }
+}
+
+@Composable
+fun EqualizerScreen(prefs: SharedPreferences, onBack: () -> Unit) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Text("◀ Ecualizador", color = Neon, fontFamily = Mono, fontSize = 13.sp,
+            modifier = Modifier.clickable { onBack() }.padding(vertical = 10.dp))
+        EqControls(prefs)
     }
 }

@@ -8,6 +8,11 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.compose.foundation.Indication
+import androidx.compose.foundation.IndicationInstance
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import android.speech.RecognizerIntent
@@ -131,11 +136,24 @@ fun toItem(s: Song) = MediaItem.Builder()
         MediaMetadata.Builder().setTitle(s.title).setArtist(s.artist).setAlbumTitle(s.album)
             .setExtras(android.os.Bundle().apply {
                 putString("path", s.path)
+                putString("title0", s.title)
                 putString("artist0", s.artist)
                 putString("album0", s.album)
             }).build()
     )
     .build()
+
+private object NoIndicationInstance : IndicationInstance {
+    override fun ContentDrawScope.drawIndication() {
+        drawContent()
+    }
+}
+
+/** Quita el recuadro gris que Compose dibuja al tocar textos. */
+object NoIndication : Indication {
+    @Composable
+    override fun rememberUpdatedInstance(interactionSource: InteractionSource): IndicationInstance = NoIndicationInstance
+}
 
 class MainActivity : ComponentActivity() {
     private var pending by mutableStateOf<String?>(null)
@@ -143,7 +161,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         pending = intent?.getStringExtra("jeo_action")
-        setContent { App(pending) { pending = null } }
+        setContent {
+            CompositionLocalProvider(LocalIndication provides NoIndication) { App(pending) { pending = null } }
+        }
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
@@ -360,6 +380,8 @@ fun App(startAction: String? = null, onHandled: () -> Unit = {}) {
     var activeMood by remember { mutableStateOf(prefs.getString("mood", "") ?: "") }
     var carOn by remember { mutableStateOf(prefs.getBoolean("carlyrics", false)) }
     var xfade by remember { mutableStateOf(prefs.getInt("xfade", 0)) }
+    var wStyle by remember { mutableStateOf(prefs.getInt("wstyle", 0)) }
+    var wAccent by remember { mutableStateOf(prefs.getInt("waccent", 0)) }
     val scope = rememberCoroutineScope()
     var lyricsBack by remember { mutableStateOf("toolbox") }
     SideEffect {
@@ -635,7 +657,7 @@ fun App(startAction: String? = null, onHandled: () -> Unit = {}) {
                 EqualizerScreen(prefs) { goBack() }
             } else if (screen == "home") {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                    Text("root@neon-music:~# biblioteca", color = Neon, fontFamily = Mono, fontSize = 12.sp,
+                    Text("root@musicivje:~# biblioteca", color = Neon, fontFamily = Mono, fontSize = 12.sp,
                         modifier = Modifier.padding(vertical = 8.dp))
                     HomeRow(0, "Todas las canciones", "${shown.size} canciones") { tab = 0; selected = null; screen = "songs" }
                     HomeRow(1, "Artistas", "${shown.map { keyOf("artist", it) }.distinct().size} artistas") { kind = "artist"; screen = "groups" }
@@ -707,7 +729,10 @@ fun App(startAction: String? = null, onHandled: () -> Unit = {}) {
             } else if (screen == "settings") {
                 SettingsScreen(carOn, { carOn = it; prefs.edit().putBoolean("carlyrics", it).apply() },
                     xfade, { xfade = it; prefs.edit().putInt("xfade", it).apply() },
-                    realViz, setRealViz, { goBack() })
+                    realViz, setRealViz,
+                    wStyle, { wStyle = it; prefs.edit().putInt("wstyle", it).apply(); PlayerWidget.refresh(ctx) },
+                    wAccent, { wAccent = it; prefs.edit().putInt("waccent", it).apply(); PlayerWidget.refresh(ctx) },
+                    { goBack() })
             } else if (screen == "toolbox") {
                 ToolboxHome({ goBack() }, { lyricsBack = "toolbox"; screen = "lyrics" }, { screen = "covers" }, { lyricsBack = "toolbox"; screen = "meta" })
             } else if (screen == "lyrics") {

@@ -176,8 +176,8 @@ fun renderVideo(
     val frames = (lenMs / 1000.0 * fps).toInt().coerceAtLeast(30)
     val dir = File(ctx.cacheDir, "share")
     dir.mkdirs()
-    val out = File(dir, "neon_video.mp4")
-    if (out.exists()) out.delete()
+    dir.listFiles()?.forEach { if (it.name.endsWith(".mp4")) it.delete() }
+    val out = File(dir, "video_" + System.currentTimeMillis() + ".mp4")
 
     val audio = try { encodeAudioSnippet(ctx, song.id, startMs * 1000L, lenMs * 1000L) } catch (e: Exception) { null }
     var muxer: MediaMuxer? = null

@@ -87,7 +87,7 @@ fun drawStatic(c: Canvas, title: String, artist: String, album: String, cover: B
     tp.textAlign = Paint.Align.CENTER
     tp.textSize = 28f
     tp.color = 0xFF778899.toInt()
-    c.drawText("neon music · escuchando ahora", cx, 1860f, tp)
+    c.drawText("MusicIvJe · escuchando ahora", cx, 1860f, tp)
 }
 
 /** Capa que cambia en cada cuadro: onda, progreso, tiempos y letra. */
@@ -159,7 +159,8 @@ fun buildCard(
 fun shareCard(ctx: Context, bmp: Bitmap) {
     val dir = File(ctx.cacheDir, "share")
     dir.mkdirs()
-    val f = File(dir, "neon_card.png")
+    dir.listFiles()?.forEach { if (it.name.endsWith(".png")) it.delete() }
+    val f = File(dir, "card_" + System.currentTimeMillis() + ".png")
     FileOutputStream(f).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", f)
     val send = Intent(Intent.ACTION_SEND)

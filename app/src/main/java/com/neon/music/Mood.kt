@@ -243,7 +243,8 @@ fun MoodScreen(
 @Composable
 fun SettingsScreen(
     carOn: Boolean, onCar: (Boolean) -> Unit, xfade: Int, onXfade: (Int) -> Unit,
-    realViz: Boolean, onRealViz: (Boolean) -> Unit, onBack: () -> Unit
+    realViz: Boolean, onRealViz: (Boolean) -> Unit,
+    wStyle: Int, onWStyle: (Int) -> Unit, wAccent: Int, onWAccent: (Int) -> Unit, onBack: () -> Unit
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Text("◀ Ajustes", color = Neon, fontFamily = Mono, fontSize = 13.sp,
@@ -251,8 +252,8 @@ fun SettingsScreen(
         Row(Modifier.fillMaxWidth().clickable { onCar(!carOn) }.padding(vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                Text("Letra en la pantalla del carro", color = Color(0xFFCCFFEE), fontFamily = Mono, fontSize = 14.sp)
-                Text("Muestra la línea de letra que va sonando en el campo del artista (Bluetooth y Android Auto). " +
+                Text("Letra en la notificación y en la pantalla del carro", color = Color(0xFFCCFFEE), fontFamily = Mono, fontSize = 14.sp)
+                Text("El título y el artista quedan fijos y solo cambia la línea de letra que va sonando (notificación, Bluetooth y Android Auto). " +
                     "Solo canciones con letra .lrc sincronizada. Experimental.",
                     color = Dim, fontFamily = Mono, fontSize = 10.sp)
             }
@@ -281,6 +282,24 @@ fun SettingsScreen(
                 }
             }
         }
+        Column(Modifier.fillMaxWidth().padding(top = 18.dp)) {
+            Text("Estilo del widget", color = Color(0xFFCCFFEE), fontFamily = Mono, fontSize = 14.sp)
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("CRISTAL", "TRANSPARENTE", "CLARO").forEachIndexed { i, n ->
+                    Text(n, color = if (wStyle == i) Neon else Dim, fontFamily = Mono, fontSize = 12.sp,
+                        modifier = Modifier.clickable { onWStyle(i) }.padding(horizontal = 8.dp, vertical = 12.dp))
+                }
+            }
+            Text("Color de acento del widget", color = Color(0xFFCCFFEE), fontFamily = Mono, fontSize = 14.sp,
+                modifier = Modifier.padding(top = 8.dp))
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("HIELO", "FUEGO", "VERDE", "BLANCO").forEachIndexed { i, n ->
+                    Text(n, color = if (wAccent == i) Neon else Dim, fontFamily = Mono, fontSize = 12.sp,
+                        modifier = Modifier.clickable { onWAccent(i) }.padding(horizontal = 8.dp, vertical = 12.dp))
+                }
+            }
+            Text("Se aplica al instante al widget que tengas en el escritorio.", color = Dim, fontFamily = Mono, fontSize = 10.sp,
+                modifier = Modifier.padding(top = 4.dp))
+        }
     }
 }
-

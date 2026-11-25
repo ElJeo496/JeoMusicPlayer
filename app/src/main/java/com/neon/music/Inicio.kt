@@ -158,7 +158,7 @@ fun InicioScreen(
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("root@neon-music:~# inicio", color = Neon, fontFamily = Mono, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            Text("root@musicivje:~# inicio", color = Neon, fontFamily = Mono, fontSize = 12.sp, modifier = Modifier.weight(1f))
             Text(if (edit) "LISTO" else "EDITAR", color = if (edit) Accent2 else Dim, fontFamily = Mono, fontSize = 12.sp,
                 modifier = Modifier.clickable { edit = !edit }.padding(10.dp))
         }

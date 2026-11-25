@@ -99,7 +99,7 @@ class PlaybackService : MediaSessionService() {
 
     private fun state(p: Player): WState {
         val md = p.currentMediaItem?.mediaMetadata
-        val title = md?.title?.toString() ?: ""
+        val title = md?.extras?.getString("title0") ?: md?.title?.toString() ?: ""
         val artist = md?.extras?.getString("artist0") ?: md?.artist?.toString() ?: ""
         val album = md?.extras?.getString("album0") ?: md?.albumTitle?.toString() ?: ""
         val line = if (album.isBlank() || album == "<unknown>") artist else "$artist · $album"
@@ -172,7 +172,8 @@ class PlaybackService : MediaSessionService() {
             FxInfo.centers = IntArray(n) { b -> e.getCenterFreq(b.toShort()) / 1000 }
             val lv = (sp.getString("eq_levels", "") ?: "").split(",").mapNotNull { it.toIntOrNull() }
             for (b in 0 until n) {
-                e.setBandLevel(b.toShort(), (lv.getOrNull(b) ?: 0).coerceIn(FxInfo.min, FxInfo.max).toShort())
+                val lift = if (FxInfo.centers[b] <= 250) (sp.getInt("bass", 0) * 0.8f).toInt() else 0
+                e.setBandLevel(b.toShort(), ((lv.getOrNull(b) ?: 0) + lift).coerceIn(FxInfo.min, FxInfo.max).toShort())
             }
             e.setEnabled(sp.getBoolean("eq_on", false))
             FxInfo.bands = n
@@ -308,7 +309,10 @@ class PlaybackService : MediaSessionService() {
         val line = if (on && i >= 0) lrc[i].text.ifBlank { "♪" } else null
         if (line == lastCarLine) return
         lastCarLine = line
-        val md = item.mediaMetadata.buildUpon().setArtist(line ?: artist0).build()
+        val title0 = item.mediaMetadata.extras?.getString("title0") ?: item.mediaMetadata.title?.toString() ?: ""
+        val md = item.mediaMetadata.buildUpon()
+            .setTitle(if (line != null && artist0.isNotBlank()) "$title0 · $artist0" else title0)
+            .setArtist(line ?: artist0).build()
         p.replaceMediaItem(p.currentMediaItemIndex, item.buildUpon().setMediaMetadata(md).build())
     }
 

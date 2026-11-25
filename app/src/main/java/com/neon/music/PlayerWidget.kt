@@ -8,7 +8,6 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Color
 import android.widget.RemoteViews
 import java.io.File
 import java.io.FileOutputStream
@@ -22,22 +21,26 @@ data class WState(
 class PlayerWidget : AppWidgetProvider() {
 
     override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
-        val sp = ctx.getSharedPreferences("jeo_widget", Context.MODE_PRIVATE)
-        val f = File(ctx.cacheDir, "widget_cover.jpg")
-        val st = WState(
-            sp.getString("t", "") ?: "", sp.getString("a", "") ?: "", sp.getString("l", "") ?: "",
-            sp.getLong("pos", 0L), sp.getLong("dur", 0L), sp.getBoolean("p", false),
-            sp.getBoolean("s", false), sp.getBoolean("f", false),
-            if (f.exists()) BitmapFactory.decodeFile(f.path) else null
-        )
+        val st = lastState(ctx)
         for (id in ids) mgr.updateAppWidget(id, views(ctx, st))
     }
 
     companion object {
-        private val NEON = Color.parseColor("#19B5FF")
-        private val DIM = Color.parseColor("#778899")
+        private val ACCENTS = intArrayOf(0xFF19B5FF.toInt(), 0xFFFF7A1A.toInt(), 0xFF39FF88.toInt(), 0xFFFFFFFF.toInt())
+        private val DIM = 0xFF778899.toInt()
 
         private fun time(ms: Long): String = "%d:%02d".format(ms / 60000, ms / 1000 % 60)
+
+        fun lastState(ctx: Context): WState {
+            val sp = ctx.getSharedPreferences("jeo_widget", Context.MODE_PRIVATE)
+            val f = File(ctx.cacheDir, "widget_cover.jpg")
+            return WState(
+                sp.getString("t", "") ?: "", sp.getString("a", "") ?: "", sp.getString("l", "") ?: "",
+                sp.getLong("pos", 0L), sp.getLong("dur", 0L), sp.getBoolean("p", false),
+                sp.getBoolean("s", false), sp.getBoolean("f", false),
+                if (f.exists()) BitmapFactory.decodeFile(f.path) else null
+            )
+        }
 
         private fun fillProgress(v: RemoteViews, st: WState) {
             v.setTextViewText(R.id.w_lyric, st.lyric)
@@ -54,14 +57,33 @@ class PlayerWidget : AppWidgetProvider() {
             )
 
         fun views(ctx: Context, st: WState): RemoteViews {
+            val sp = ctx.getSharedPreferences("jeo", Context.MODE_PRIVATE)
+            val style = sp.getInt("wstyle", 0)
+            val acc = ACCENTS[sp.getInt("waccent", 0).coerceIn(0, ACCENTS.size - 1)]
+            val bg = when (style) {
+                1 -> R.drawable.widget_bg_clear
+                2 -> R.drawable.widget_bg_light
+                else -> R.drawable.widget_bg
+            }
+            val titleC = if (style == 0) 0xFFCCFFEE.toInt() else 0xFFFFFFFF.toInt()
+            val artistC = if (style == 0) DIM else 0xCCFFFFFF.toInt()
+
             val v = RemoteViews(ctx.packageName, R.layout.widget_player)
-            v.setTextViewText(R.id.w_title, if (st.title.isEmpty()) "Neon Music" else st.title)
+            v.setInt(R.id.w_root, "setBackgroundResource", bg)
+            v.setTextViewText(R.id.w_title, if (st.title.isEmpty()) "MusicIvJe" else st.title)
             v.setTextViewText(R.id.w_artist, if (st.title.isEmpty()) "reproduce algo para empezar" else st.artist)
+            v.setTextColor(R.id.w_title, titleC)
+            v.setTextColor(R.id.w_artist, artistC)
+            v.setTextColor(R.id.w_lyric, acc)
+            v.setTextColor(R.id.w_prev, acc)
+            v.setTextColor(R.id.w_play, acc)
+            v.setTextColor(R.id.w_next, acc)
+            v.setTextColor(R.id.w_add, acc)
             fillProgress(v, st)
             v.setTextViewText(R.id.w_play, if (st.playing) "||" else "▶")
-            v.setTextColor(R.id.w_shuf, if (st.shuffle) NEON else DIM)
+            v.setTextColor(R.id.w_shuf, if (st.shuffle) acc else artistC)
             v.setTextViewText(R.id.w_fav, if (st.fav) "♥" else "♡")
-            v.setTextColor(R.id.w_fav, if (st.fav) NEON else DIM)
+            v.setTextColor(R.id.w_fav, if (st.fav) acc else artistC)
             if (st.cover != null) v.setImageViewBitmap(R.id.w_cover, st.cover)
             v.setOnClickPendingIntent(R.id.w_shuf, svc(ctx, "jeo.SHUFFLE", 5))
             v.setOnClickPendingIntent(R.id.w_prev, svc(ctx, "jeo.PREV", 3))
@@ -92,6 +114,13 @@ class PlayerWidget : AppWidgetProvider() {
                 if (cover != null) FileOutputStream(f).use { cover.compress(Bitmap.CompressFormat.JPEG, 85, it) }
                 else f.delete()
             } catch (e: Exception) { }
+        }
+
+        /** Vuelve a dibujar todos los widgets con el último estado guardado (por ejemplo al cambiar de estilo). */
+        fun refresh(ctx: Context) {
+            val all = ids(ctx)
+            if (all.isEmpty()) return
+            AppWidgetManager.getInstance(ctx).updateAppWidget(all, views(ctx, lastState(ctx)))
         }
 
         fun render(ctx: Context, st: WState) {
