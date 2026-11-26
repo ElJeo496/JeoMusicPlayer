@@ -93,6 +93,7 @@ class PlaybackService : MediaSessionService() {
         })
         session = MediaSession.Builder(this, player).build()
         exo = player
+        setMediaNotificationProvider(NextAwareProvider(this))
         setupFx()
         ensureViz()
     }
@@ -323,6 +324,7 @@ class PlaybackService : MediaSessionService() {
             "jeo.NEXT" -> p?.seekToNextMediaItem()
             "jeo.PREV" -> p?.seekToPreviousMediaItem()
             "jeo.VIZ" -> ensureViz()
+            "jeo.FX" -> { setupFx(); ensureViz() }
             "jeo.SLEEP" -> {
                 val min = intent?.getIntExtra("min", 0) ?: 0
                 val sp = getSharedPreferences("jeo", MODE_PRIVATE)

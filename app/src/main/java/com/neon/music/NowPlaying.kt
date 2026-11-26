@@ -423,13 +423,12 @@ fun NowPlaying(
             Knob("velocidad", speed, 0.3f, 3f, { speed = it }) { prefs.edit().putFloat("vspeed", speed).apply() }
             Knob("brillo", bright, 0.2f, 1f, { bright = it }) { prefs.edit().putFloat("vbright", bright).apply() }
             Knob("difuminado", blurAmt, 0f, 1f, { blurAmt = it }) { prefs.edit().putFloat("lblur", blurAmt).apply() }
-            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Chip(if (bgFx) "EFECTO DE FONDO: SÍ" else "EFECTO DE FONDO: NO", bgFx) {
                     bgFx = !bgFx
                     prefs.edit().putBoolean("bgfx", bgFx).apply()
                 }
                 Chip("COLORES: " + EQ_NAMES[eqPreset].uppercase(), true) { onEq() }
-                Chip("ECUALIZADOR ›", false) { onEqualizer() }
             }
             Text("ECUALIZADOR", color = label, fontFamily = Mono, fontSize = 10.sp, modifier = Modifier.padding(top = 14.dp))
             EqControls(prefs)

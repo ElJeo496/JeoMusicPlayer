@@ -5,6 +5,11 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -49,14 +54,14 @@ fun moodColor(code: String): Color = when (code) {
 
 @Composable
 fun CoverCard(
-    song: Song?, title: String, sub: String, round: Boolean, onClick: () -> Unit,
+    song: Song?, title: String, sub: String, round: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier,
     overlay: @Composable BoxScope.() -> Unit
 ) {
     val ctx = LocalContext.current
     val bmp by produceState<Bitmap?>(null, song?.id, CoverState.ver) {
         value = song?.let { s -> loadCover(ctx, s.id)?.let { Bitmap.createScaledBitmap(it, 240, 240, true) } }
     }
-    Column(Modifier.width(120.dp).clickable { onClick() }) {
+    Column(modifier.width(120.dp).clickable { onClick() }) {
         Box(
             Modifier.size(120.dp).clip(if (round) CircleShape else RoundedCornerShape(18.dp))
                 .background(Color(0xFF16222C))
@@ -112,6 +117,9 @@ fun InicioScreen(
         mutableStateOf((prefs.getString("inicio_pins", "") ?: "").split(",").mapNotNull { it.toLongOrNull() })
     }
     var edit by remember { mutableStateOf(false) }
+    var dragId by remember { mutableStateOf(-1L) }
+    var dragDx by remember { mutableStateOf(0f) }
+    val step = with(LocalDensity.current) { 132.dp.toPx() }
 
     fun move(key: String, d: Int) {
         val i = order.indexOf(key)
@@ -170,7 +178,7 @@ fun InicioScreen(
                 modifier = Modifier.glass(50.dp).clickable { onStream() }.padding(horizontal = 16.dp, vertical = 12.dp))
         }
         if (edit) Text("Mueve las secciones con ▲ ▼, ocúltalas, y fija canciones en MI SELECCIÓN con ＋. " +
-            "Dentro de MI SELECCIÓN usa ◀ ▶ para ordenar y ✕ para quitar.", color = Dim, fontFamily = Mono, fontSize = 10.sp,
+            "En MI SELECCIÓN mantén presionada una portada y arrástrala para ordenarla; ✕ la quita.", color = Dim, fontFamily = Mono, fontSize = 10.sp,
             modifier = Modifier.padding(top = 10.dp))
 
         for (key in order) {
@@ -214,8 +222,36 @@ fun InicioScreen(
                                 else -> "Todavía no hay nada aquí."
                             }, color = Dim, fontFamily = Mono, fontSize = 11.sp
                         ) else LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            itemsIndexed(list) { i, s ->
-                                CoverCard(s, s.title, clean(s.artist), false, { onPlayList(list, i) }) {
+                            itemsIndexed(list, key = { _, s -> s.id }) { i, s ->
+                                val dragMod = if (edit && key == "seleccion") Modifier
+                                    .zIndex(if (dragId == s.id) 1f else 0f)
+                                    .offset { IntOffset(if (dragId == s.id) dragDx.toInt() else 0, 0) }
+                                    .pointerInput(s.id) {
+                                        detectDragGesturesAfterLongPress(
+                                            onDragStart = { dragId = s.id; dragDx = 0f },
+                                            onDrag = { change, amount ->
+                                                change.consume()
+                                                dragDx += amount.x
+                                                val idx = pins.indexOf(s.id)
+                                                if (dragDx > step / 2f && idx >= 0 && idx < pins.size - 1) {
+                                                    val l = pins.toMutableList()
+                                                    l[idx] = l[idx + 1]
+                                                    l[idx + 1] = s.id
+                                                    setPins(l)
+                                                    dragDx -= step
+                                                } else if (dragDx < -step / 2f && idx > 0) {
+                                                    val l = pins.toMutableList()
+                                                    l[idx] = l[idx - 1]
+                                                    l[idx - 1] = s.id
+                                                    setPins(l)
+                                                    dragDx += step
+                                                }
+                                            },
+                                            onDragEnd = { dragId = -1L; dragDx = 0f },
+                                            onDragCancel = { dragId = -1L; dragDx = 0f }
+                                        )
+                                    } else Modifier
+                                CoverCard(s, s.title, clean(s.artist), false, { onPlayList(list, i) }, dragMod) {
                                     if (edit && key != "seleccion") MiniBtn("＋", Modifier.align(Alignment.TopEnd).padding(6.dp)) {
                                         if (s.id !in pins) setPins(pins + s.id)
                                     }

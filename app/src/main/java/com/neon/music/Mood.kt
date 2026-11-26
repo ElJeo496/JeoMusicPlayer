@@ -5,7 +5,12 @@ import android.content.Context
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.app.Activity
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -246,6 +251,28 @@ fun SettingsScreen(
     realViz: Boolean, onRealViz: (Boolean) -> Unit,
     wStyle: Int, onWStyle: (Int) -> Unit, wAccent: Int, onWAccent: (Int) -> Unit, onBack: () -> Unit
 ) {
+    val ctx = LocalContext.current
+    val bprefs = remember { ctx.getSharedPreferences("jeo", Context.MODE_PRIVATE) }
+    var bStatus by remember { mutableStateOf("") }
+    val exportL = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) {
+            val os = ctx.contentResolver.openOutputStream(uri)
+            val err: String? = if (os == null) "no se pudo abrir el destino" else Backup.export(ctx, bprefs, os)
+            bStatus = if (err == null) "✓ Respaldo creado" else "Error: $err"
+        }
+    }
+    val importL = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val ins = ctx.contentResolver.openInputStream(uri)
+            val err: String? = if (ins == null) "no se pudo abrir el archivo" else Backup.restore(ctx, bprefs, ins)
+            if (err == null) {
+                ctx.startService(Intent(ctx, PlaybackService::class.java).setAction("jeo.FX"))
+                (ctx as? Activity)?.recreate()
+            } else {
+                bStatus = "Error: $err"
+            }
+        }
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Text("◀ Ajustes", color = Neon, fontFamily = Mono, fontSize = 13.sp,
             modifier = Modifier.clickable { onBack() }.padding(vertical = 10.dp))
@@ -300,6 +327,19 @@ fun SettingsScreen(
             }
             Text("Se aplica al instante al widget que tengas en el escritorio.", color = Dim, fontFamily = Mono, fontSize = 10.sp,
                 modifier = Modifier.padding(top = 4.dp))
+        }
+        Column(Modifier.fillMaxWidth().padding(top = 18.dp)) {
+            Text("Respaldo y restauración", color = Color(0xFFCCFFEE), fontFamily = Mono, fontSize = 14.sp)
+            Text("Guarda en un archivo tus listas, favoritos, estrellas, ánimos, hábitos, datos editados, portadas " +
+                "personalizadas y todos los ajustes. Al restaurar, la app se reinicia sola.",
+                color = Dim, fontFamily = Mono, fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp))
+            Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("CREAR RESPALDO", color = Neon, fontFamily = Mono, fontSize = 12.sp,
+                    modifier = Modifier.clickable { exportL.launch("MusicIvJe_respaldo.zip") }.padding(horizontal = 8.dp, vertical = 12.dp))
+                Text("RESTAURAR RESPALDO", color = Neon, fontFamily = Mono, fontSize = 12.sp,
+                    modifier = Modifier.clickable { importL.launch(arrayOf("*/*")) }.padding(horizontal = 8.dp, vertical = 12.dp))
+            }
+            if (bStatus.isNotEmpty()) Text(bStatus, color = Dim, fontFamily = Mono, fontSize = 11.sp)
         }
     }
 }
