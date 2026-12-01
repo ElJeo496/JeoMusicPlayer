@@ -79,6 +79,7 @@ class PlayerWidget : AppWidgetProvider() {
             v.setTextColor(R.id.w_play, acc)
             v.setTextColor(R.id.w_next, acc)
             v.setTextColor(R.id.w_add, acc)
+            v.setTextColor(R.id.w_dl, acc)
             fillProgress(v, st)
             v.setTextViewText(R.id.w_play, if (st.playing) "||" else "▶")
             v.setTextColor(R.id.w_shuf, if (st.shuffle) acc else artistC)
@@ -90,6 +91,7 @@ class PlayerWidget : AppWidgetProvider() {
             v.setOnClickPendingIntent(R.id.w_play, svc(ctx, "jeo.PLAYPAUSE", 1))
             v.setOnClickPendingIntent(R.id.w_next, svc(ctx, "jeo.NEXT", 2))
             v.setOnClickPendingIntent(R.id.w_fav, svc(ctx, "jeo.FAV", 6))
+            v.setOnClickPendingIntent(R.id.w_dl, svc(ctx, "jeo.DL", 8))
             val add = PendingIntent.getActivity(
                 ctx, 7, Intent(ctx, MainActivity::class.java).putExtra("jeo_action", "addToList"),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT

@@ -174,6 +174,12 @@ fun Ico(kind: Int, color: Color = Color(0xFFE8F6FF)) {
                 val b = Path().apply { addOval(Rect(center = Offset(c.x + u * 0.7f, c.y - u * 0.4f), radius = u * 0.95f)) }
                 drawPath(Path.combine(PathOperation.Difference, a, b), color)
             }
+            8 -> {
+                drawLine(color, Offset(c.x, c.y - u * 1.1f), Offset(c.x, c.y + u * 0.5f), 3f, StrokeCap.Round)
+                drawLine(color, Offset(c.x, c.y + u * 0.5f), Offset(c.x - u * 0.5f, c.y), 3f, StrokeCap.Round)
+                drawLine(color, Offset(c.x, c.y + u * 0.5f), Offset(c.x + u * 0.5f, c.y), 3f, StrokeCap.Round)
+                drawLine(color, Offset(c.x - u, c.y + u), Offset(c.x + u, c.y + u), 3f, StrokeCap.Round)
+            }
             else -> {
                 drawCircle(color, u * 1.1f, c, style = st)
                 drawCircle(color, u * 0.5f, c)
@@ -281,6 +287,8 @@ fun CristalSkin(
                     Stage(mode, style, colors, playing, speed, bright, blurAmt, cover, lrc, plain, pos, hasAll, song,
                         onFind, onGrant, Modifier.fillMaxSize().clip(RoundedCornerShape(28.dp)))
                     Column(Modifier.align(Alignment.TopEnd).padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val stTrack = StreamRegistry.tracks[id]
+                        if (stTrack != null) GlassBtn({ DownloadCenter.start(ctx, stTrack) }) { Ico(8) }
                         GlassBtn(onEdit) { Ico(3) }
                         Box {
                             GlassBtn({ shareMenu = true }) { Ico(4) }

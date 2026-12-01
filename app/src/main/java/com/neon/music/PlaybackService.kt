@@ -325,6 +325,12 @@ class PlaybackService : MediaSessionService() {
             "jeo.PREV" -> p?.seekToPreviousMediaItem()
             "jeo.VIZ" -> ensureViz()
             "jeo.FX" -> { setupFx(); ensureViz() }
+            "jeo.DL" -> {
+                val t = curId?.toLongOrNull()?.let { StreamRegistry.tracks[it] }
+                if (t != null) DownloadCenter.start(applicationContext, t)
+                else android.widget.Toast.makeText(applicationContext,
+                    "Esta canción ya es tuya: solo se descargan las de Descubrir", android.widget.Toast.LENGTH_SHORT).show()
+            }
             "jeo.SLEEP" -> {
                 val min = intent?.getIntExtra("min", 0) ?: 0
                 val sp = getSharedPreferences("jeo", MODE_PRIVATE)

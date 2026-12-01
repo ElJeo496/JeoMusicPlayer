@@ -76,6 +76,7 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 object ThemeState {
@@ -131,7 +132,7 @@ fun loadSongs(ctx: Context): List<Song> {
 
 fun toItem(s: Song) = MediaItem.Builder()
     .setMediaId(s.id.toString())
-    .setUri(ContentUris.withAppendedId(AUDIO_URI, s.id))
+    .setUri(if (s.path.startsWith("http")) android.net.Uri.parse(s.path) else ContentUris.withAppendedId(AUDIO_URI, s.id))
     .setMediaMetadata(
         MediaMetadata.Builder().setTitle(s.title).setArtist(s.artist).setAlbumTitle(s.album)
             .setExtras(android.os.Bundle().apply {
@@ -283,6 +284,17 @@ fun HomeIcon(kind: Int) {
                     Offset(c.x + u * 0.3f, c.y - u * 0.8f + i * u * 0.8f), 3f, StrokeCap.Round)
                 drawCircle(Neon, u * 0.4f, Offset(c.x + u * 0.8f, c.y + u * 0.8f), style = st)
                 drawLine(Neon, Offset(c.x + u * 1.2f, c.y + u * 0.8f), Offset(c.x + u * 1.2f, c.y - u * 0.2f), 3f, StrokeCap.Round)
+            }
+            13 -> {
+                drawCircle(Neon, u * 1.2f, c, style = st)
+                drawLine(Neon, Offset(c.x, c.y - u * 1.2f), Offset(c.x, c.y + u * 1.2f), 2f, StrokeCap.Round)
+                drawLine(Neon, Offset(c.x - u * 1.2f, c.y), Offset(c.x + u * 1.2f, c.y), 2f, StrokeCap.Round)
+                drawCircle(Neon, u * 0.45f, c, style = st)
+            }
+            12 -> {
+                drawCircle(Neon, u * 1.2f, c, style = st)
+                drawCircle(Neon, 3f, Offset(c.x, c.y - u * 0.6f))
+                drawLine(Neon, Offset(c.x, c.y - u * 0.2f), Offset(c.x, c.y + u * 0.7f), 4f, StrokeCap.Round)
             }
             11 -> {
                 drawLine(Neon, Offset(c.x - u * 0.9f, c.y + u), Offset(c.x - u * 0.9f, c.y - u * 0.2f), 5f, StrokeCap.Round)
@@ -443,6 +455,7 @@ fun App(startAction: String? = null, onHandled: () -> Unit = {}) {
         if (r[perm] == true) rawSongs = loadSongs(ctx)
     }
     LaunchedEffect(Unit) { launcher.launch(perms) }
+    LaunchedEffect(LibraryState.ver) { if (LibraryState.ver > 0) rawSongs = loadSongs(ctx) }
     val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val txt = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
         if (r.resultCode == Activity.RESULT_OK && !txt.isNullOrBlank()) query = txt
@@ -503,6 +516,7 @@ fun App(startAction: String? = null, onHandled: () -> Unit = {}) {
     }
     LaunchedEffect(screen, selected) { query = "" }
 
+    val curSong = songs.find { it.id.toString() == curId } ?: curId.toLongOrNull()?.let { StreamRegistry.songs[it] }
     val goBack: () -> Unit = {
         when {
             full -> full = false
@@ -615,10 +629,10 @@ fun App(startAction: String? = null, onHandled: () -> Unit = {}) {
     }
 
     if (full && curTitle.isNotEmpty()) {
-        NowPlaying(songs.find { it.id.toString() == curId }, playing, pos, dur, shuffle, repMode, controller, eqPreset,
+        NowPlaying(curSong, playing, pos, dur, shuffle, repMode, controller, eqPreset,
             { eqPreset = (eqPreset + 1) % EQ_PRESETS.size; prefs.edit().putInt("pal", eqPreset).apply() },
             prefs, { full = false }, { lyricsBack = "player"; full = false; screen = "lyrics" }, cycleRep,
-            { addTarget = songs.find { it.id.toString() == curId } },
+            { addTarget = curSong },
             { lyricsBack = "player"; full = false; screen = "meta" },
             { lyricsBack = "player"; full = false; screen = "equalizer" })
     } else {
@@ -649,10 +663,31 @@ fun App(startAction: String? = null, onHandled: () -> Unit = {}) {
                         }
                     },
                     onLibrary = { screen = "home" },
-                    onStream = { screen = "stream" }
+                    onStream = { screen = "stream" },
+                    onDiscover = { screen = "discover" }
                 )
             } else if (screen == "stream") {
                 StreamScreen { goBack() }
+            } else if (screen == "discover") {
+                DiscoverScreen(prefs, { t ->
+                    val s = StreamRegistry.register(t)
+                    scope.launch(Dispatchers.IO) {
+                        try {
+                            val cv = t.cover
+                            if (!cv.isNullOrEmpty()) {
+                                coverFile(ctx, s.id).writeBytes(httpBytes(cv))
+                                CoverState.ver++
+                            }
+                        } catch (e: Exception) { }
+                    }
+                    controller?.let { c ->
+                        c.setMediaItems(listOf(toItem(s)), 0, 0L)
+                        c.prepare(); c.play()
+                        full = true
+                    }
+                }) { goBack() }
+            } else if (screen == "info") {
+                InfoScreen { goBack() }
             } else if (screen == "equalizer") {
                 EqualizerScreen(prefs) { goBack() }
             } else if (screen == "home") {
@@ -666,6 +701,8 @@ fun App(startAction: String? = null, onHandled: () -> Unit = {}) {
                     HomeRow(8, "Listas de reproducción", "${playlists.size} listas") { screen = "playlists" }
                     HomeRow(10, "Streaming", "YouTube, Spotify y Deezer") { screen = "stream" }
                     HomeRow(11, "Ecualizador", "graves, agudos y efectos de sonido") { lyricsBack = "home"; screen = "equalizer" }
+                    HomeRow(13, "Descubrir", "música libre: escucha y descarga") { screen = "discover" }
+                    HomeRow(12, "Info", "quién hizo MusicIvJe y cómo contactarlo") { screen = "info" }
                     HomeRow(4, "Favorita", "${shown.count { it.id.toString() in favs }} canciones") { tab = 1; selected = null; screen = "songs" }
                     HomeRow(5, "Más escuchadas", "${shown.count { (counts[it.id] ?: 0) > 0 }} canciones") { tab = 2; selected = null; screen = "songs" }
                     HomeRow(6, "Caja de herramientas", "letras, portadas y datos") { screen = "toolbox" }
@@ -842,6 +879,29 @@ fun App(startAction: String? = null, onHandled: () -> Unit = {}) {
                     }
                 }
                 LazyColumn(Modifier.weight(1f)) {
+                    if (sel != null && kind == "playlist") item {
+                        PlaylistHeader(sel, list,
+                            onPlay = {
+                                controller?.let { c ->
+                                    if (list.isNotEmpty()) {
+                                        c.shuffleModeEnabled = false
+                                        c.setMediaItems(list.map { toItem(it) }, 0, 0L)
+                                        c.prepare(); c.play()
+                                        full = true
+                                    }
+                                }
+                            },
+                            onShuffle = {
+                                controller?.let { c ->
+                                    if (list.isNotEmpty()) {
+                                        c.shuffleModeEnabled = true
+                                        c.setMediaItems(list.map { toItem(it) }, list.indices.random(), 0L)
+                                        c.prepare(); c.play()
+                                        full = true
+                                    }
+                                }
+                            })
+                    }
                     itemsIndexed(list) { idx, s ->
                         Row(
                             Modifier.fillMaxWidth().clickable {
@@ -854,6 +914,8 @@ fun App(startAction: String? = null, onHandled: () -> Unit = {}) {
                             }.padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            CoverThumb(s, Modifier.size(52.dp))
+                            Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(s.title, color = if (curId == s.id.toString()) Neon else Color(0xFFCCFFEE),
                                     fontFamily = Mono, fontSize = 14.sp)
@@ -884,8 +946,8 @@ fun App(startAction: String? = null, onHandled: () -> Unit = {}) {
             }
         }
         if (curTitle.isNotEmpty()) {
-            MiniBar(songs.find { it.id.toString() == curId }?.title ?: curTitle,
-                songs.find { it.id.toString() == curId }?.artist ?: curArtist, curId, playing, pos, dur, EQ_PRESETS[eqPreset],
+            MiniBar(curSong?.title ?: curTitle,
+                curSong?.artist ?: curArtist, curId, playing, pos, dur, EQ_PRESETS[eqPreset],
                 onEq = { eqPreset = (eqPreset + 1) % EQ_PRESETS.size; prefs.edit().putInt("pal", eqPreset).apply() },
                 onPlay = { controller?.let { if (it.isPlaying) it.pause() else it.play() } },
                 onNext = { controller?.seekToNextMediaItem() },

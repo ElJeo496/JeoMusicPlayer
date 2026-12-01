@@ -103,7 +103,7 @@ private fun MiniBtn(label: String, modifier: Modifier, onClick: () -> Unit) {
 fun InicioScreen(
     songs: List<Song>, prefs: SharedPreferences, counts: Map<Long, Int>, moods: Map<Long, String>, favs: Set<String>,
     onPlayList: (List<Song>, Int) -> Unit, onOpenArtist: (String) -> Unit, onMood: (String) -> Unit,
-    onLibrary: () -> Unit, onStream: () -> Unit
+    onLibrary: () -> Unit, onStream: () -> Unit, onDiscover: () -> Unit
 ) {
     val keys = ALL_SECS.map { it.key }
     var order by remember {
@@ -171,11 +171,13 @@ fun InicioScreen(
                 modifier = Modifier.clickable { edit = !edit }.padding(10.dp))
         }
         Text(greet, color = Color(0xFFE8F6FF), fontFamily = Mono, fontSize = 24.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("BIBLIOTECA ›", color = Neon, fontFamily = Mono, fontSize = 12.sp,
                 modifier = Modifier.glass(50.dp).clickable { onLibrary() }.padding(horizontal = 16.dp, vertical = 12.dp))
             Text("STREAMING ›", color = Neon, fontFamily = Mono, fontSize = 12.sp,
                 modifier = Modifier.glass(50.dp).clickable { onStream() }.padding(horizontal = 16.dp, vertical = 12.dp))
+            Text("DESCUBRIR ›", color = Neon, fontFamily = Mono, fontSize = 12.sp,
+                modifier = Modifier.glass(50.dp).clickable { onDiscover() }.padding(horizontal = 16.dp, vertical = 12.dp))
         }
         if (edit) Text("Mueve las secciones con ▲ ▼, ocúltalas, y fija canciones en MI SELECCIÓN con ＋. " +
             "En MI SELECCIÓN mantén presionada una portada y arrástrala para ordenarla; ✕ la quita.", color = Dim, fontFamily = Mono, fontSize = 10.sp,
