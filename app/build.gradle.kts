@@ -2,7 +2,7 @@ plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
 android {
     namespace = "com.neon.music"
     compileSdk = 34
-    defaultConfig { applicationId = "com.neon.music"; minSdk = 26; targetSdk = 34; versionCode = 2; versionName = "0.2" }
+    defaultConfig { applicationId = "com.neon.music"; minSdk = 26; targetSdk = 34; versionCode = 15; versionName = "1.0" }
     buildFeatures { compose = true }
     composeOptions { kotlinCompilerExtensionVersion = "1.5.14" }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
