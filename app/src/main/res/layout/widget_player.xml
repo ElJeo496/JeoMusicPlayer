@@ -166,6 +166,17 @@
             android:typeface="monospace" />
 
         <TextView
+            android:id="@+id/w_dl"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="↓"
+            android:textColor="#19B5FF"
+            android:textSize="20sp"
+            android:typeface="monospace" />
+
+        <TextView
             android:id="@+id/w_add"
             android:layout_width="0dp"
             android:layout_height="48dp"
